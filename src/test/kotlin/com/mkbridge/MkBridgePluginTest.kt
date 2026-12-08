@@ -221,7 +221,21 @@ class MkBridgePluginTest {
         assertEquals("4Fun Survival", onlineEmbed.title)
         assertEquals(Color(0x22, 0xC5, 0x5E), onlineEmbed.color)
         assertEquals("🟢 **Online** · Zaktualowano <t:1700000000:R>", onlineEmbed.description)
-        assertEquals(updatedAt, onlineEmbed.timestamp?.toInstant())
+        assertNull(onlineEmbed.timestamp)
+        val footerText = onlineEmbed.footer?.text
+        assertNotNull(footerText)
+        assertTrue(footerText!!.startsWith("MkBridge"))
+        assertEquals(FULL_WIDTH_FOOTER_LENGTH, footerText.length)
+        assertTrue(footerText.endsWith(BRAILLE_BLANK))
+
+        assertEquals(BRAILLE_BLANK.toString().repeat(FULL_WIDTH_FOOTER_LENGTH), formatFullWidthFooter(""))
+        val defaultFooter = formatFullWidthFooter("MkBridge")
+        assertEquals(FULL_WIDTH_FOOTER_LENGTH, defaultFooter.length)
+        assertTrue(defaultFooter.startsWith("MkBridge"))
+        assertTrue(defaultFooter.drop("MkBridge".length).all { it == BRAILLE_BLANK })
+        assertEquals("X".repeat(100), formatFullWidthFooter("X".repeat(100)))
+        assertEquals(MessageEmbed.TEXT_MAX_LENGTH, formatFullWidthFooter("X".repeat(3000)).length)
+
         assertEquals(6, onlineEmbed.fields.size)
         assertEquals("Gracze", onlineEmbed.fields[0].name)
         assertEquals("2/20", onlineEmbed.fields[0].value)

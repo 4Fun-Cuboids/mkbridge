@@ -10,6 +10,8 @@ private const val MAX_PRESENCE_LENGTH = 128
 private const val TICKS_PER_DAY = 24_000L
 private const val TICKS_PER_SECOND_WORLD = 20L
 private const val NIGHT_START_TICK = 13_000L
+internal const val BRAILLE_BLANK = '\u2800'
+internal const val FULL_WIDTH_FOOTER_LENGTH = 72
 
 data class WorldTimeSnapshot(
     val timeOfDay: Long,
@@ -33,6 +35,7 @@ data class ServerSnapshot(
 data class DiscordTexts(
     val embedOnline: String,
     val embedOffline: String,
+    val embedFooter: String,
     val fieldPlayers: String,
     val fieldVersion: String,
     val fieldUptime: String,
@@ -59,6 +62,7 @@ data class DiscordTexts(
         fun from(yaml: ConfigurationSection): DiscordTexts = DiscordTexts(
             embedOnline = yaml.getString("discord-embed-online") ?: "🟢 **Online** · Zaktualowano <timestamp>",
             embedOffline = yaml.getString("discord-embed-offline") ?: "🔴 **Offline** · Zaktualowano <timestamp>",
+            embedFooter = yaml.getString("discord-embed-footer") ?: "MkBridge",
             fieldPlayers = yaml.getString("discord-field-players") ?: "Gracze",
             fieldVersion = yaml.getString("discord-field-version") ?: "Wersja",
             fieldUptime = yaml.getString("discord-field-uptime") ?: "Uptime",
@@ -102,6 +106,14 @@ internal fun formatDiscordTemplate(template: String, vararg placeholders: Pair<S
 }
 
 internal fun formatRelativeTimestamp(instant: Instant): String = "<t:${instant.epochSecond}:R>"
+
+// Pads the footer with non-collapsing Braille blanks (\u2800) so Discord renders the embed at full max width.
+internal fun formatFullWidthFooter(footerText: String): String {
+    val base = footerText.trim()
+    val padCount = (FULL_WIDTH_FOOTER_LENGTH - base.length).coerceAtLeast(0)
+    val padded = if (padCount > 0) base + BRAILLE_BLANK.toString().repeat(padCount) else base
+    return padded.take(MessageEmbed.TEXT_MAX_LENGTH)
+}
 
 internal fun formatDuration(totalSeconds: Long): String {
     val clamped = totalSeconds.coerceAtLeast(0L)
@@ -243,7 +255,7 @@ internal fun buildStatusEmbed(
             playerListValue,
             false,
         )
-        .setTimestamp(snapshot.updatedAt)
+        .setFooter(formatFullWidthFooter(texts.embedFooter))
         .build()
 }
 

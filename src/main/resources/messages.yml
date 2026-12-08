@@ -23,6 +23,7 @@ help-reload: " <hover:show_text:'<gray>Kliknij, aby przeładować konfigurację<
 
 discord-embed-online: "🟢 **Online** · Zaktualowano <timestamp>"
 discord-embed-offline: "🔴 **Offline** · Zaktualowano <timestamp>"
+discord-embed-footer: "MkBridge"
 discord-field-players: "Gracze"
 discord-field-version: "Wersja"
 discord-field-uptime: "Uptime"
