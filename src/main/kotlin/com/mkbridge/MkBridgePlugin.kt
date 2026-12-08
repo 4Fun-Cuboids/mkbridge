@@ -62,7 +62,7 @@ internal fun buildHelpLines(
     val lines = ArrayList<Component>(6)
     lines.add(renderTemplate(messages.getString("help-header") ?: "MkBridge v<version>", prefix, emptyMap(), "version" to version))
     lines.add(renderTemplate(messages.getString("help-divider") ?: "---", prefix))
-    lines.add(renderTemplate(messages.getString("help-discord-setup") ?: "/mkbridge status setup", prefix))
+    lines.add(renderTemplate(messages.getString("help-discord-setup") ?: "[Discord] /mkbridge status setup", prefix))
     if (isAdmin) {
         lines.add(renderTemplate(messages.getString("help-status") ?: "/mkbridge status", prefix))
         lines.add(renderTemplate(messages.getString("help-refresh") ?: "/mkbridge refresh", prefix))

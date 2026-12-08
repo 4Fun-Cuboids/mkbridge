@@ -237,7 +237,11 @@ class MkBridgePluginTest {
         assertEquals(3, playerLines.size)
         assertEquals("Bridge | MkBridge v1.0.0", plain.serialize(playerLines[0]))
         assertTrue(hasDarkGrayStrikethrough(playerLines[1]))
-        assertTrue(plain.serialize(playerLines[2]).contains("/mkbridge status setup"))
+        val discordSetupPlain = plain.serialize(playerLines[2])
+        assertTrue(discordSetupPlain.contains("[Discord]"))
+        assertTrue(discordSetupPlain.contains("/mkbridge status setup"))
+        assertTrue(discordSetupPlain.contains("wpisz na Discordzie"))
+        assertNull(firstClickEvent(playerLines[2]))
         assertTrue(collectHovers(playerLines[2]).isNotEmpty())
         assertFalse(playerLines.any { plain.serialize(it).contains("🔒") })
 
