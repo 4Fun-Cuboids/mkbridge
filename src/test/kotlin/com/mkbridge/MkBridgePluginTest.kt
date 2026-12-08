@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -37,8 +38,8 @@ class MkBridgePluginTest {
         assertEquals(3, defaults.refreshSeconds)
         assertEquals(128, defaults.headCacheSize)
         assertEquals(30, defaults.maxListedPlayers)
-        assertEquals(Color(0x22, 0xC5, 0x5E), defaults.onlineColor)
-        assertEquals(Color(0xEF, 0x44, 0x44), defaults.offlineColor)
+        assertEquals(0x22C55E, defaults.onlineColor)
+        assertEquals(0xEF4444, defaults.offlineColor)
         assertTrue(defaults.updateBotPresence)
 
         val empty = loadBridgeSettings(YamlConfiguration())
@@ -71,7 +72,7 @@ class MkBridgePluginTest {
         assertEquals(MIN_REFRESH_SECONDS, custom.refreshSeconds)
         assertEquals(MIN_HEAD_CACHE_SIZE, custom.headCacheSize)
         assertEquals(MAX_LISTED_PLAYERS_LIMIT, custom.maxListedPlayers)
-        assertEquals(Color(0x10, 0xB9, 0x81), custom.onlineColor)
+        assertEquals(0x10B981, custom.onlineColor)
         assertEquals(DEFAULT_OFFLINE_COLOR, custom.offlineColor)
         assertFalse(custom.updateBotPresence)
 
@@ -206,8 +207,8 @@ class MkBridgePluginTest {
             serverName = "4Fun Survival",
             refreshSeconds = 60,
             maxListedPlayers = 10,
-            onlineColor = Color(0x22, 0xC5, 0x5E),
-            offlineColor = Color(0xEF, 0x44, 0x44),
+            onlineColor = 0x22C55E,
+            offlineColor = 0xEF4444,
             updateBotPresence = true,
         )
 
@@ -231,7 +232,7 @@ class MkBridgePluginTest {
         )
         val onlineEmbed = buildStatusEmbed(onlineSnapshot, settings, texts)
         assertEquals("4Fun Survival", onlineEmbed.title)
-        assertEquals(Color(0x22, 0xC5, 0x5E), onlineEmbed.color)
+        assertEquals(0x22C55E, onlineEmbed.colorRaw)
         assertEquals("🟢 **Online** · Zaktualowano <t:1700000000:R>", onlineEmbed.description)
         assertNull(onlineEmbed.timestamp)
         val footerText = onlineEmbed.footer?.text
@@ -281,7 +282,7 @@ class MkBridgePluginTest {
             worldTime = worldTime,
         )
         val offlineEmbed = buildStatusEmbed(offlineWithWorld, settings, texts)
-        assertEquals(Color(0xEF, 0x44, 0x44), offlineEmbed.color)
+        assertEquals(0xEF4444, offlineEmbed.colorRaw)
         assertEquals("🔴 **Offline** · Zaktualowano <t:1700000000:R>", offlineEmbed.description)
         assertEquals("0/20", offlineEmbed.fields[0].value)
         assertEquals("—", offlineEmbed.fields[2].value)
@@ -310,8 +311,8 @@ class MkBridgePluginTest {
         val fetches = ArrayList<String>()
         val cache = PlayerHeadCache(maxEntries = 2) { player ->
             fetches.add(player.name)
-            BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB).apply {
-                setRGB(0, 0, player.name.hashCode() or 0xFF000000.toInt())
+            PixelImage(8, 8).apply {
+                setArgb(0, 0, player.name.hashCode() or 0xFF000000.toInt())
             }
         }
 
@@ -355,7 +356,7 @@ class MkBridgePluginTest {
             clock = { now },
         ) {
             fetchCalls++
-            if (shouldFail) null else BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB)
+            if (shouldFail) null else PixelImage(8, 8)
         }
 
         val player = PlayerInfo(UUID.randomUUID(), "Maciek", null)
@@ -389,29 +390,21 @@ class MkBridgePluginTest {
 
     @Test
     fun skinCroppingCombinesBaseFaceAndHatOverlay() {
-        val skin = BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB)
-        val faceColor = Color(0xD9, 0xA0, 0x66).rgb
-        val hatColor = Color(0x25, 0x63, 0xEB).rgb
+        val skin = PixelImage(64, 64, hasAlpha = true)
+        val faceColor = 0xFFD9A066.toInt()
+        val hatColor = 0xFF2563EB.toInt()
 
-        for (y in 8 until 16) {
-            for (x in 8 until 16) {
-                skin.setRGB(x, y, faceColor)
-            }
-        }
+        skin.fillRect(8, 8, 8, 8, faceColor)
         // Paint opaque blue hat over the top row (y = 8..9) of the hat overlay at (40, 8).
-        for (y in 8 until 10) {
-            for (x in 40 until 48) {
-                skin.setRGB(x, y, hatColor)
-            }
-        }
+        skin.fillRect(40, 8, 8, 2, hatColor)
 
         val head = extractHeadFromSkin(skin)
         assertEquals(8, head.width)
         assertEquals(8, head.height)
-        assertEquals(hatColor, head.getRGB(3, 0))
-        assertEquals(hatColor, head.getRGB(7, 1))
-        assertEquals(faceColor, head.getRGB(3, 4))
-        assertEquals(faceColor, head.getRGB(7, 7))
+        assertEquals(hatColor, head.getArgb(3, 0))
+        assertEquals(hatColor, head.getArgb(7, 1))
+        assertEquals(faceColor, head.getArgb(3, 4))
+        assertEquals(faceColor, head.getArgb(7, 7))
     }
 
     @Test
@@ -425,14 +418,8 @@ class MkBridgePluginTest {
         assertEquals(4, gridSideForCount(20))
 
         val cache = PlayerHeadCache(maxEntries = 64) { player ->
-            val color = Color.getHSBColor((player.name.hashCode() and 0xFF) / 255f, 0.8f, 0.85f)
-            BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB).apply {
-                for (y in 0 until 8) {
-                    for (x in 0 until 8) {
-                        setRGB(x, y, color.rgb)
-                    }
-                }
-            }
+            val rgb = Color.getHSBColor((player.name.hashCode() and 0xFF) / 255f, 0.8f, 0.85f).rgb
+            PixelImage(8, 8).apply { fillRect(0, 0, 8, 8, rgb) }
         }
 
         fun decode(players: List<PlayerInfo>): BufferedImage {
@@ -469,12 +456,77 @@ class MkBridgePluginTest {
 
         val players20 = makePlayers(20)
         val img20 = decode(players20)
-        // Bottom-right slot (x = 196..251, y = 196..251) contains the dark overflow badge.
-        assertEquals(Color(0x2B, 0x2D, 0x31).rgb, img20.getRGB(200, 200))
+        // Bottom-right slot (x = 196..251, y = 196..251) contains the dark overflow badge with white pixel "+5".
+        assertEquals(0xFF2B2D31.toInt(), img20.getRGB(200, 200))
 
         // gridCacheKey captures both player identity and overflow count changes.
         assertEquals(gridCacheKey(players20), gridCacheKey(players20.toList()))
         assertTrue(gridCacheKey(players20) != gridCacheKey(makePlayers(21)))
+    }
+
+    @Test
+    fun pngCodecRoundTripsAndDecodesImageIoPngFormats() {
+        val original = PixelImage(12, 10, hasAlpha = true).apply {
+            for (y in 0 until height) {
+                for (x in 0 until width) {
+                    val alpha = if ((x + y) % 3 == 0) 128 else 255
+                    val r = (x * 20) and 0xFF
+                    val g = (y * 25) and 0xFF
+                    val b = ((x + y) * 11) and 0xFF
+                    setArgb(x, y, (alpha shl 24) or (r shl 16) or (g shl 8) or b)
+                }
+            }
+        }
+        val encodedBytes = encodePng(original)
+        val roundTripped = decodePng(encodedBytes)
+        val refDecoded = ImageIO.read(ByteArrayInputStream(encodedBytes))
+        assertNotNull(roundTripped)
+        assertNotNull(refDecoded)
+        assertEquals(original.width, roundTripped!!.width)
+        assertEquals(original.height, roundTripped.height)
+        for (y in 0 until original.height) {
+            for (x in 0 until original.width) {
+                assertEquals(original.getArgb(x, y), roundTripped.getArgb(x, y))
+                assertEquals(original.getArgb(x, y), refDecoded.getRGB(x, y))
+            }
+        }
+
+        val imageTypes = listOf(
+            BufferedImage.TYPE_INT_ARGB,
+            BufferedImage.TYPE_INT_RGB,
+            BufferedImage.TYPE_BYTE_INDEXED,
+            BufferedImage.TYPE_BYTE_GRAY,
+        )
+        for (type in imageTypes) {
+            val ref = BufferedImage(16, 16, type)
+            for (y in 0 until ref.height) {
+                for (x in 0 until ref.width) {
+                    val a = if (type == BufferedImage.TYPE_INT_ARGB) ((x * 17) and 0xFF) else 255
+                    val argb = (a shl 24) or ((x * 16) shl 16) or ((y * 16) shl 8) or (((x + y) * 8) and 0xFF)
+                    ref.setRGB(x, y, argb)
+                }
+            }
+            val pngBytes = ByteArrayOutputStream().also { ImageIO.write(ref, "png", it) }.toByteArray()
+            val decoded = decodePng(pngBytes)
+            assertNotNull(decoded, "Failed decoding BufferedImage type $type")
+            assertEquals(ref.width, decoded!!.width)
+            assertEquals(ref.height, decoded.height)
+            for (y in 0 until ref.height) {
+                for (x in 0 until ref.width) {
+                    val expected = if (type == BufferedImage.TYPE_BYTE_GRAY) {
+                        val g = ref.raster.getSample(x, y, 0)
+                        (255 shl 24) or (g shl 16) or (g shl 8) or g
+                    } else {
+                        ref.getRGB(x, y)
+                    }
+                    assertEquals(expected, decoded.getArgb(x, y), "Mismatch at ($x,$y) for type $type")
+                }
+            }
+        }
+
+        assertNull(decodePng(ByteArray(0)))
+        assertNull(decodePng("not-a-png".toByteArray()))
+        assertNull(decodePng(encodePng(original).copyOf(16)))
     }
 
     @Test

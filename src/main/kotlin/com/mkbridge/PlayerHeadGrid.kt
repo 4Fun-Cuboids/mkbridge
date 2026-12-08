@@ -1,14 +1,5 @@
 package com.mkbridge
 
-import java.awt.AlphaComposite
-import java.awt.BasicStroke
-import java.awt.Color
-import java.awt.Font
-import java.awt.Graphics2D
-import java.awt.RenderingHints
-import java.awt.image.BufferedImage
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -17,7 +8,7 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
-import javax.imageio.ImageIO
+import kotlin.math.roundToInt
 
 internal const val GRID_CANVAS_SIZE = 256
 internal const val GRID_GAP = 8
@@ -28,8 +19,24 @@ internal val DEFAULT_HEAD_FAILURE_COOLDOWN: Duration = Duration.ofSeconds(60)
 private const val HEAD_SIZE = 8
 private val HTTP_TIMEOUT: Duration = Duration.ofSeconds(3)
 private val SAFE_NAME_REGEX = Regex("^[A-Za-z0-9_]{1,32}$")
-private val OVERFLOW_BADGE_BG = Color(0x2B, 0x2D, 0x31)
-private val OVERFLOW_BADGE_BORDER = Color(0x58, 0x65, 0xF2)
+private const val OVERFLOW_BADGE_BG = 0xFF2B2D31.toInt()
+private const val OVERFLOW_BADGE_BORDER = 0xFF5865F2.toInt()
+private const val WHITE_ARGB = 0xFFFFFFFF.toInt()
+
+// 3x5 bitmap pixel glyphs (each row is 3 bits MSB-left) to render "+N" without java.awt fonts.
+private val PIXEL_GLYPHS: Map<Char, IntArray> = mapOf(
+    '+' to intArrayOf(0b000, 0b010, 0b111, 0b010, 0b000),
+    '0' to intArrayOf(0b111, 0b101, 0b101, 0b101, 0b111),
+    '1' to intArrayOf(0b010, 0b110, 0b010, 0b010, 0b111),
+    '2' to intArrayOf(0b111, 0b001, 0b111, 0b100, 0b111),
+    '3' to intArrayOf(0b111, 0b001, 0b111, 0b001, 0b111),
+    '4' to intArrayOf(0b101, 0b101, 0b111, 0b001, 0b001),
+    '5' to intArrayOf(0b111, 0b100, 0b111, 0b001, 0b111),
+    '6' to intArrayOf(0b111, 0b100, 0b111, 0b101, 0b111),
+    '7' to intArrayOf(0b111, 0b001, 0b001, 0b001, 0b001),
+    '8' to intArrayOf(0b111, 0b101, 0b111, 0b101, 0b111),
+    '9' to intArrayOf(0b111, 0b101, 0b111, 0b001, 0b111),
+)
 
 private val SHARED_HTTP_CLIENT: HttpClient by lazy {
     HttpClient.newBuilder()
@@ -48,7 +55,7 @@ data class PlayerInfo(
 }
 
 data class HeadLookupResult(
-    val image: BufferedImage,
+    val image: PixelImage,
     val isFallback: Boolean,
 )
 
@@ -61,12 +68,12 @@ class PlayerHeadCache(
     maxEntries: Int = DEFAULT_HEAD_CACHE_SIZE,
     private val failureCooldown: Duration = DEFAULT_HEAD_FAILURE_COOLDOWN,
     private val clock: () -> Instant = Instant::now,
-    private val fetcher: (PlayerInfo) -> BufferedImage? = ::fetchPlayerHeadFromNetwork,
+    private val fetcher: (PlayerInfo) -> PixelImage? = ::fetchPlayerHeadFromNetwork,
 ) {
     private val capacity = maxEntries.coerceAtLeast(1)
     private val lock = Any()
-    private val cache = object : LinkedHashMap<String, BufferedImage>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, BufferedImage>?): Boolean =
+    private val cache = object : LinkedHashMap<String, PixelImage>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PixelImage>?): Boolean =
             size > capacity
     }
     private val failedUntil = HashMap<String, Instant>()
@@ -114,7 +121,7 @@ class PlayerHeadCache(
     }
 }
 
-internal fun fetchPlayerHeadFromNetwork(player: PlayerInfo): BufferedImage? {
+internal fun fetchPlayerHeadFromNetwork(player: PlayerInfo): PixelImage? {
     val rawSkinUrl = player.skinUrl?.trim()?.takeIf { it.isNotEmpty() }
     if (rawSkinUrl != null) {
         val normalizedUrl = if (rawSkinUrl.startsWith("http://textures.minecraft.net/")) {
@@ -129,7 +136,7 @@ internal fun fetchPlayerHeadFromNetwork(player: PlayerInfo): BufferedImage? {
     return downloadImage("https://mc-heads.net/avatar/$safeName/64")
 }
 
-private fun downloadImage(url: String): BufferedImage? {
+private fun downloadImage(url: String): PixelImage? {
     val uri = try {
         URI.create(url)
     } catch (_: IllegalArgumentException) {
@@ -146,53 +153,69 @@ private fun downloadImage(url: String): BufferedImage? {
             .build()
         val response = SHARED_HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofByteArray())
         if (response.statusCode() !in 200..299) return null
-        ByteArrayInputStream(response.body()).use { ImageIO.read(it) }
+        decodePng(response.body())
     } catch (_: Exception) {
         null
     }
 }
 
-internal fun extractHeadFromSkin(skin: BufferedImage): BufferedImage {
-    val head = BufferedImage(HEAD_SIZE, HEAD_SIZE, BufferedImage.TYPE_INT_ARGB)
-    val g = head.createGraphics()
-    try {
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
-        if (skin.width >= 16 && skin.height >= 16) {
-            g.drawImage(skin, 0, 0, HEAD_SIZE, HEAD_SIZE, 8, 8, 16, 16, null)
-        } else {
-            g.drawImage(skin, 0, 0, HEAD_SIZE, HEAD_SIZE, null)
-        }
-        if (skin.width >= 64 && skin.height >= 32 && skin.colorModel.hasAlpha()) {
-            g.composite = AlphaComposite.SrcOver
-            g.drawImage(skin, 0, 0, HEAD_SIZE, HEAD_SIZE, 40, 8, 48, 16, null)
-        }
-    } finally {
-        g.dispose()
+internal fun extractHeadFromSkin(skin: PixelImage): PixelImage {
+    val head = PixelImage(HEAD_SIZE, HEAD_SIZE, hasAlpha = true)
+    if (skin.width >= 16 && skin.height >= 16) {
+        head.blitNearest(skin, dstX = 0, dstY = 0, dstW = HEAD_SIZE, dstH = HEAD_SIZE, srcX = 8, srcY = 8, srcW = 8, srcH = 8)
+    } else {
+        head.blitNearest(skin, dstX = 0, dstY = 0, dstW = HEAD_SIZE, dstH = HEAD_SIZE)
+    }
+    if (skin.width >= 64 && skin.height >= 32 && skin.hasAlpha) {
+        head.blitNearest(
+            skin,
+            dstX = 0,
+            dstY = 0,
+            dstW = HEAD_SIZE,
+            dstH = HEAD_SIZE,
+            srcX = 40,
+            srcY = 8,
+            srcW = 8,
+            srcH = 8,
+            alphaBlend = true,
+        )
     }
     return head
 }
 
-internal fun createFallbackHead(seed: String): BufferedImage {
-    val hash = seed.hashCode()
-    val hue = ((hash and 0xFF) / 255.0f)
-    val base = Color.getHSBColor(hue, 0.45f, 0.72f)
-    val hair = base.darker()
-    val eye = Color(0x1E, 0x1F, 0x22)
+internal fun createFallbackHead(seed: String): PixelImage {
+    val hue = (seed.hashCode() and 0xFF) / 255.0f
+    val base = hsvToArgb(hue, 0.45f, 0.72f)
+    val hair = hsvToArgb(hue, 0.50f, 0.50f)
+    val eye = 0xFF1E1F22.toInt()
 
-    val head = BufferedImage(HEAD_SIZE, HEAD_SIZE, BufferedImage.TYPE_INT_ARGB)
-    val g = head.createGraphics()
-    try {
-        g.color = base
-        g.fillRect(0, 0, HEAD_SIZE, HEAD_SIZE)
-        g.color = hair
-        g.fillRect(0, 0, HEAD_SIZE, 2)
-        g.color = eye
-        g.fillRect(1, 4, 2, 1)
-        g.fillRect(5, 4, 2, 1)
-    } finally {
-        g.dispose()
+    return PixelImage(HEAD_SIZE, HEAD_SIZE, hasAlpha = true).apply {
+        fillRect(0, 0, HEAD_SIZE, HEAD_SIZE, base)
+        fillRect(0, 0, HEAD_SIZE, 2, hair)
+        fillRect(1, 4, 2, 1, eye)
+        fillRect(5, 4, 2, 1, eye)
     }
-    return head
+}
+
+private fun hsvToArgb(hue: Float, sat: Float, value: Float): Int {
+    val h = ((hue % 1.0f) + 1.0f) % 1.0f * 6.0f
+    val sector = h.toInt() % 6
+    val f = h - h.toInt()
+    val p = value * (1.0f - sat)
+    val q = value * (1.0f - f * sat)
+    val t = value * (1.0f - (1.0f - f) * sat)
+    val (rf, gf, bf) = when (sector) {
+        0 -> Triple(value, t, p)
+        1 -> Triple(q, value, p)
+        2 -> Triple(p, value, t)
+        3 -> Triple(p, q, value)
+        4 -> Triple(t, p, value)
+        else -> Triple(value, p, q)
+    }
+    val r = (rf * 255.0f).roundToInt().coerceIn(0, 255)
+    val g = (gf * 255.0f).roundToInt().coerceIn(0, 255)
+    val b = (bf * 255.0f).roundToInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
 }
 
 internal fun gridSideForCount(playerCount: Int): Int = when {
@@ -202,82 +225,76 @@ internal fun gridSideForCount(playerCount: Int): Int = when {
     else -> MAX_GRID_SIDE
 }
 
-internal fun renderHeadGridImage(heads: List<BufferedImage>, totalPlayers: Int): BufferedImage {
-    val canvas = BufferedImage(GRID_CANVAS_SIZE, GRID_CANVAS_SIZE, BufferedImage.TYPE_INT_ARGB)
-    val g = canvas.createGraphics()
-    try {
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-
-        val side = gridSideForCount(totalPlayers)
-        val (cell, gap, offset) = when (side) {
-            1 -> Triple(GRID_CANVAS_SIZE, 0, 0)
-            2 -> Triple(120, GRID_GAP, 4)
-            3 -> Triple(80, GRID_GAP, 0)
-            else -> Triple(56, GRID_GAP, 4)
-        }
-
-        val hasOverflow = totalPlayers > MAX_GRID_SLOTS
-        val visibleLimit = if (hasOverflow) MAX_GRID_SLOTS - 1 else MAX_GRID_SLOTS
-        val visibleHeads = heads.take(visibleLimit)
-
-        visibleHeads.forEachIndexed { index, head ->
-            val col = index % side
-            val row = index / side
-            val x = offset + col * (cell + gap)
-            val y = offset + row * (cell + gap)
-            g.drawImage(head, x, y, cell, cell, null)
-        }
-
-        if (hasOverflow) {
-            val slotIndex = MAX_GRID_SLOTS - 1
-            val col = slotIndex % side
-            val row = slotIndex / side
-            val x = offset + col * (cell + gap)
-            val y = offset + row * (cell + gap)
-            drawOverflowBadge(g, x, y, cell, totalPlayers - visibleLimit)
-        }
-    } finally {
-        g.dispose()
+internal fun renderHeadGridImage(heads: List<PixelImage>, totalPlayers: Int): PixelImage {
+    val canvas = PixelImage(GRID_CANVAS_SIZE, GRID_CANVAS_SIZE, hasAlpha = true)
+    val side = gridSideForCount(totalPlayers)
+    val (cell, gap, offset) = when (side) {
+        1 -> Triple(GRID_CANVAS_SIZE, 0, 0)
+        2 -> Triple(120, GRID_GAP, 4)
+        3 -> Triple(80, GRID_GAP, 0)
+        else -> Triple(56, GRID_GAP, 4)
     }
+
+    val hasOverflow = totalPlayers > MAX_GRID_SLOTS
+    val visibleLimit = if (hasOverflow) MAX_GRID_SLOTS - 1 else MAX_GRID_SLOTS
+    val visibleHeads = heads.take(visibleLimit)
+
+    visibleHeads.forEachIndexed { index, head ->
+        val col = index % side
+        val row = index / side
+        val x = offset + col * (cell + gap)
+        val y = offset + row * (cell + gap)
+        canvas.blitNearest(head, dstX = x, dstY = y, dstW = cell, dstH = cell, alphaBlend = true)
+    }
+
+    if (hasOverflow) {
+        val slotIndex = MAX_GRID_SLOTS - 1
+        val col = slotIndex % side
+        val row = slotIndex / side
+        val x = offset + col * (cell + gap)
+        val y = offset + row * (cell + gap)
+        drawOverflowBadge(canvas, x, y, cell, totalPlayers - visibleLimit)
+    }
+
     return canvas
 }
 
-private fun drawOverflowBadge(g: Graphics2D, x: Int, y: Int, size: Int, overflowCount: Int) {
-    g.color = OVERFLOW_BADGE_BG
-    g.fillRoundRect(x, y, size, size, 10, 10)
-    g.color = OVERFLOW_BADGE_BORDER
-    g.stroke = BasicStroke(2f)
-    g.drawRoundRect(x + 1, y + 1, size - 2, size - 2, 10, 10)
+private fun drawOverflowBadge(canvas: PixelImage, x: Int, y: Int, size: Int, overflowCount: Int) {
+    canvas.fillRect(x, y, size, size, OVERFLOW_BADGE_BG)
+    // 2px border with rounded 1px outer corners.
+    canvas.fillRect(x + 1, y, size - 2, 2, OVERFLOW_BADGE_BORDER)
+    canvas.fillRect(x + 1, y + size - 2, size - 2, 2, OVERFLOW_BADGE_BORDER)
+    canvas.fillRect(x, y + 1, 2, size - 2, OVERFLOW_BADGE_BORDER)
+    canvas.fillRect(x + size - 2, y + 1, 2, size - 2, OVERFLOW_BADGE_BORDER)
+    canvas.setArgb(x, y, 0)
+    canvas.setArgb(x + size - 1, y, 0)
+    canvas.setArgb(x, y + size - 1, 0)
+    canvas.setArgb(x + size - 1, y + size - 1, 0)
 
     val label = "+$overflowCount"
-    val drawnText = runCatching {
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
-        val fontSize = if (label.length >= 4) 14 else 18
-        g.font = Font(Font.SANS_SERIF, Font.BOLD, fontSize)
-        val fm = g.fontMetrics
-        val textX = x + (size - fm.stringWidth(label)) / 2
-        val textY = y + ((size - fm.height) / 2) + fm.ascent
-        g.color = Color.WHITE
-        g.drawString(label, textX, textY)
-    }.isSuccess
+    val scale = if (label.length <= 3) 3 else 2
+    val glyphWidth = 3 * scale
+    val glyphHeight = 5 * scale
+    val spacing = scale
+    val totalWidth = label.length * glyphWidth + maxOf(0, label.length - 1) * spacing
 
-    if (!drawnText) {
-        // Fallback pixel '+' if the host OS has no fonts installed at all.
-        g.color = Color.WHITE
-        val thickness = maxOf(4, size / 8)
-        val span = size / 2
-        val cx = x + size / 2
-        val cy = y + size / 2
-        g.fillRect(cx - span / 2, cy - thickness / 2, span, thickness)
-        g.fillRect(cx - thickness / 2, cy - span / 2, thickness, span)
+    var cursorX = x + (size - totalWidth) / 2
+    val startY = y + (size - glyphHeight) / 2
+
+    for (ch in label) {
+        val glyph = PIXEL_GLYPHS[ch]
+        if (glyph != null) {
+            for (gy in 0 until 5) {
+                val bits = glyph[gy]
+                for (gx in 0 until 3) {
+                    if ((bits and (1 shl (2 - gx))) != 0) {
+                        canvas.fillRect(cursorX + gx * scale, startY + gy * scale, scale, scale, WHITE_ARGB)
+                    }
+                }
+            }
+        }
+        cursorX += glyphWidth + spacing
     }
-}
-
-internal fun encodePng(image: BufferedImage): ByteArray {
-    val out = ByteArrayOutputStream()
-    ImageIO.write(image, "png", out)
-    return out.toByteArray()
 }
 
 internal fun renderHeadGrid(players: List<PlayerInfo>, cache: PlayerHeadCache): RenderedHeadGrid {

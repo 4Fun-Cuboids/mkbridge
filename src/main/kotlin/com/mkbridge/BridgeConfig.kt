@@ -1,7 +1,6 @@
 package com.mkbridge
 
 import org.bukkit.configuration.ConfigurationSection
-import java.awt.Color
 
 internal const val TOKEN_PLACEHOLDER = "PUT_BOT_TOKEN_HERE"
 internal const val DEFAULT_SERVER_NAME = "Serwer Minecraft"
@@ -13,8 +12,8 @@ internal const val MIN_HEAD_CACHE_SIZE = 16
 internal const val MAX_HEAD_CACHE_SIZE = 1024
 internal const val DEFAULT_MAX_LISTED_PLAYERS = 30
 internal const val MAX_LISTED_PLAYERS_LIMIT = 500
-internal val DEFAULT_ONLINE_COLOR = Color(0x22, 0xC5, 0x5E)
-internal val DEFAULT_OFFLINE_COLOR = Color(0xEF, 0x44, 0x44)
+internal const val DEFAULT_ONLINE_COLOR = 0x22C55E
+internal const val DEFAULT_OFFLINE_COLOR = 0xEF4444
 
 data class BridgeSettings(
     val botToken: String,
@@ -23,8 +22,8 @@ data class BridgeSettings(
     val serverName: String,
     val refreshSeconds: Int,
     val maxListedPlayers: Int,
-    val onlineColor: Color,
-    val offlineColor: Color,
+    val onlineColor: Int,
+    val offlineColor: Int,
     val updateBotPresence: Boolean,
     val worldName: String? = null,
     val headCacheSize: Int = DEFAULT_HEAD_CACHE_SIZE,
@@ -52,11 +51,10 @@ internal fun parseSnowflake(raw: Any?): Long? = when (raw) {
     else -> null
 }
 
-internal fun parseHexColor(raw: String?, fallback: Color): Color {
+internal fun parseHexColor(raw: String?, fallback: Int): Int {
     val cleaned = raw?.trim()?.removePrefix("#") ?: return fallback
     if (cleaned.length != 6) return fallback
-    val rgb = cleaned.toIntOrNull(16) ?: return fallback
-    return Color(rgb)
+    return cleaned.toIntOrNull(16) ?: return fallback
 }
 
 internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
