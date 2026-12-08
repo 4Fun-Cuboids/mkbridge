@@ -1,0 +1,110 @@
+package com.mkbridge
+
+import org.bukkit.configuration.ConfigurationSection
+import java.awt.Color
+
+internal const val TOKEN_PLACEHOLDER = "PUT_BOT_TOKEN_HERE"
+internal const val DEFAULT_SERVER_NAME = "Serwer Minecraft"
+internal const val DEFAULT_REFRESH_SECONDS = 60
+internal const val MIN_REFRESH_SECONDS = 15
+internal const val MAX_REFRESH_SECONDS = 86_400
+internal const val DEFAULT_MAX_LISTED_PLAYERS = 30
+internal const val MAX_LISTED_PLAYERS_LIMIT = 500
+internal val DEFAULT_ONLINE_COLOR = Color(0x22, 0xC5, 0x5E)
+internal val DEFAULT_OFFLINE_COLOR = Color(0xEF, 0x44, 0x44)
+
+data class BridgeSettings(
+    val botToken: String,
+    val guildId: Long?,
+    val statusChannelId: Long?,
+    val serverName: String,
+    val refreshSeconds: Int,
+    val maxListedPlayers: Int,
+    val onlineColor: Color,
+    val offlineColor: Color,
+    val updateBotPresence: Boolean,
+) {
+    val hasConfiguredToken: Boolean
+        get() = botToken.isNotBlank() && botToken != TOKEN_PLACEHOLDER
+}
+
+data class StatusMessageBinding(
+    val channelId: Long,
+    val messageId: Long,
+)
+
+internal fun parseSnowflake(raw: Any?): Long? = when (raw) {
+    is Double, is Float -> null
+    is Number -> raw.toLong().takeIf { it > 0L }
+    is String -> {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || !trimmed.all(Char::isDigit)) {
+            null
+        } else {
+            trimmed.toLongOrNull()?.takeIf { it > 0L }
+        }
+    }
+    else -> null
+}
+
+internal fun parseHexColor(raw: String?, fallback: Color): Color {
+    val cleaned = raw?.trim()?.removePrefix("#") ?: return fallback
+    if (cleaned.length != 6) return fallback
+    val rgb = cleaned.toIntOrNull(16) ?: return fallback
+    return Color(rgb)
+}
+
+internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
+    val botToken = config.getString("discord.token")?.trim().orEmpty()
+    val guildId = parseSnowflake(config.get("discord.guild-id"))
+    val statusChannelId = parseSnowflake(config.get("status.channel-id"))
+    val serverName = config.getString("status.server-name")
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?: DEFAULT_SERVER_NAME
+
+    val rawRefresh = (config.get("status.refresh-seconds") as? Number)?.toInt()
+        ?: config.getString("status.refresh-seconds")?.trim()?.toIntOrNull()
+        ?: DEFAULT_REFRESH_SECONDS
+    val refreshSeconds = rawRefresh.coerceIn(MIN_REFRESH_SECONDS, MAX_REFRESH_SECONDS)
+
+    val rawMaxListed = (config.get("status.max-listed-players") as? Number)?.toInt()
+        ?: config.getString("status.max-listed-players")?.trim()?.toIntOrNull()
+        ?: DEFAULT_MAX_LISTED_PLAYERS
+    val maxListedPlayers = rawMaxListed.coerceIn(0, MAX_LISTED_PLAYERS_LIMIT)
+
+    val onlineColor = parseHexColor(config.getString("status.colors.online"), DEFAULT_ONLINE_COLOR)
+    val offlineColor = parseHexColor(config.getString("status.colors.offline"), DEFAULT_OFFLINE_COLOR)
+    val updateBotPresence = config.getBoolean("status.update-bot-presence", true)
+
+    return BridgeSettings(
+        botToken = botToken,
+        guildId = guildId,
+        statusChannelId = statusChannelId,
+        serverName = serverName,
+        refreshSeconds = refreshSeconds,
+        maxListedPlayers = maxListedPlayers,
+        onlineColor = onlineColor,
+        offlineColor = offlineColor,
+        updateBotPresence = updateBotPresence,
+    )
+}
+
+internal fun loadStatusBinding(data: ConfigurationSection): StatusMessageBinding? {
+    val channelId = parseSnowflake(data.get("status.channel-id")) ?: return null
+    val messageId = parseSnowflake(data.get("status.message-id")) ?: return null
+    return StatusMessageBinding(channelId, messageId)
+}
+
+internal fun saveStatusBinding(data: ConfigurationSection, binding: StatusMessageBinding?) {
+    if (binding == null) {
+        data.set("status", null)
+        return
+    }
+    // Store Discord snowflakes as strings to keep YAML exact and readable.
+    data.set("status.channel-id", binding.channelId.toString())
+    data.set("status.message-id", binding.messageId.toString())
+}
+
+internal fun StatusMessageBinding?.messageIdFor(channelId: Long): Long? =
+    if (this != null && this.channelId == channelId) messageId else null

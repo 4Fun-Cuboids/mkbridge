@@ -1,0 +1,23 @@
+# Token bota Discord (https://discord.com/developers/applications)
+discord:
+  token: "PUT_BOT_TOKEN_HERE"
+  # Opcjonalne ID serwera Discord (Guild ID) dla natychmiastowej rejestracji komend slash.
+  # Pozostaw puste, aby rejestrować komendy globalnie (propagacja może potrwać kilka minut).
+  guild-id: ""
+
+# Kanał i odświeżanie embeda ze statusem serwera.
+# Kanał możesz ustawić tutaj lub na Discordzie komendą /mkbridge status setup.
+status:
+  channel-id: ""
+  # Nazwa serwera wyświetlana w tytule embeda
+  server-name: "Serwer Minecraft"
+  # Częstotliwość okresowego odświeżania embeda w sekundach (min. 15)
+  refresh-seconds: 60
+  # Maksymalna liczba graczy wymienionych w polu listy graczy (pozostali jako "+N więcej")
+  max-listed-players: 30
+  # Kolory embeda w formacie hex (#RRGGBB)
+  colors:
+    online: "#22c55e"
+    offline: "#ef4444"
+  # Czy aktualizować status (aktywność) bota liczbą graczy online
+  update-bot-presence: true

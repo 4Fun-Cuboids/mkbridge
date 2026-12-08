@@ -1,0 +1,16 @@
+name: MkBridge
+version: '${version}'
+main: com.mkbridge.MkBridgePlugin
+api-version: '26.3'
+description: Most między serwerem Minecraft a Discordem (embed ze statusem serwera).
+libraries:
+  - org.jetbrains.kotlin:kotlin-stdlib:${kotlinVersion}
+  - net.dv8tion:JDA:${jdaVersion}
+
+permissions:
+  mkbridge.help:
+    description: Pozwala wyświetlić pomoc MkBridge za pomocą /mkbridge.
+    default: true
+  mkbridge.admin:
+    description: Pozwala sprawdzać stan, odświeżać status i przeładowywać konfigurację MkBridge.
+    default: op

@@ -1,0 +1,46 @@
+# MkBridge
+
+> **Vibe warning:** This plugin was vibe-coded. I have not reviewed the code and take no responsibility for any bugs, data loss, or issues caused by running it. Use at your own risk.
+
+PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automatically updates a live server status embed (player count, server version, and online player list) in a chosen Discord channel.
+
+## Discord Setup
+
+1. Create an application and bot in the [Discord Developer Portal](https://discord.com/developers/applications) and copy the bot token (no privileged intents required).
+2. Invite the bot to your Discord server with the `bot` and `applications.commands` scopes and permissions to **View Channels**, **Send Messages**, and **Embed Links**.
+3. Put the bot token in `plugins/MkBridge/config.yml` under `discord.token` (optionally set `discord.guild-id` for instant slash command registration) and run `/mkbridge reload`.
+4. In Discord, run `/mkbridge status setup` in the target channel (or pass the `channel` option).
+
+## Commands & Permissions
+
+### Discord Slash Commands (`Manage Server` permission)
+
+- `/mkbridge status setup [channel]` — set the status channel, post the embed, and save the binding.
+- `/mkbridge status refresh` — immediately update the status embed.
+- `/mkbridge status remove` — stop updating and delete the status embed.
+
+### Minecraft Commands
+
+- `/mkbridge` (`/mkbridge help`) — show plugin help (`mkbridge.help`, `true`).
+- `/mkbridge status` — show Discord bot connection state, channel ID, and message ID (`mkbridge.admin`, `op`).
+- `/mkbridge refresh` — push an immediate status embed update (`mkbridge.admin`, `op`).
+- `/mkbridge reload` — reload `config.yml`, `messages.yml`, and `data.yml` (`mkbridge.admin`, `op`).
+
+## Configuration
+
+- `plugins/MkBridge/config.yml` — bot token, optional `guild-id`, target `status.channel-id`, `server-name`, refresh interval (`min 15s`), max listed players, embed colors, and bot presence toggle.
+- `plugins/MkBridge/messages.yml` — MiniMessage in-game messages and Discord embed/command texts (Polish by default).
+- `plugins/MkBridge/data.yml` — persisted Discord message ID for the status embed.
+
+## Build & Dev Server
+
+Requires Java 25.
+
+```bash
+make build   # builds build/libs/MkBridge-1.0.0.jar
+make server  # sets up and starts a local Paper 26.3 dev server
+```
+
+## License
+
+[GNU GPL v3.0](LICENSE)

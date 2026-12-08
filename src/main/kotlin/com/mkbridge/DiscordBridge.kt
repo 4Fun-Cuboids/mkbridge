@@ -1,0 +1,540 @@
+package com.mkbridge
+
+import net.dv8tion.jda.api.JDA
+import net.dv8tion.jda.api.JDABuilder
+import net.dv8tion.jda.api.Permission
+import net.dv8tion.jda.api.entities.Activity
+import net.dv8tion.jda.api.entities.channel.ChannelType
+import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel
+import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
+import net.dv8tion.jda.api.events.session.ReadyEvent
+import net.dv8tion.jda.api.events.session.SessionDisconnectEvent
+import net.dv8tion.jda.api.events.session.SessionInvalidateEvent
+import net.dv8tion.jda.api.events.session.SessionRecreateEvent
+import net.dv8tion.jda.api.events.session.SessionResumeEvent
+import net.dv8tion.jda.api.events.session.ShutdownEvent
+import net.dv8tion.jda.api.exceptions.ErrorResponseException
+import net.dv8tion.jda.api.exceptions.InvalidTokenException
+import net.dv8tion.jda.api.exceptions.PermissionException
+import net.dv8tion.jda.api.hooks.ListenerAdapter
+import net.dv8tion.jda.api.interactions.InteractionContextType
+import net.dv8tion.jda.api.interactions.commands.DefaultMemberPermissions
+import net.dv8tion.jda.api.interactions.commands.OptionType
+import net.dv8tion.jda.api.interactions.commands.build.Commands
+import net.dv8tion.jda.api.interactions.commands.build.OptionData
+import net.dv8tion.jda.api.interactions.commands.build.SubcommandData
+import net.dv8tion.jda.api.interactions.commands.build.SubcommandGroupData
+import net.dv8tion.jda.api.requests.ErrorResponse
+import net.dv8tion.jda.api.requests.GatewayIntent
+import java.util.EnumSet
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.logging.Logger
+
+private val REQUIRED_CHANNEL_PERMISSIONS = EnumSet.of(
+    Permission.VIEW_CHANNEL,
+    Permission.MESSAGE_SEND,
+    Permission.MESSAGE_EMBED_LINKS,
+)
+
+private const val SNAPSHOT_TIMEOUT_SECONDS = 5L
+private const val SHUTDOWN_EDIT_TIMEOUT_SECONDS = 4L
+private const val JDA_SHUTDOWN_TIMEOUT_SECONDS = 3L
+
+enum class ConnectionState {
+    UNCONFIGURED,
+    CONNECTING,
+    CONNECTED,
+    DISCONNECTED,
+}
+
+data class BridgeRuntimeStatus(
+    val state: ConnectionState,
+    val botTag: String?,
+    val channelId: Long?,
+    val messageId: Long?,
+)
+
+class DiscordBridge(
+    initialSettings: BridgeSettings,
+    initialTexts: DiscordTexts,
+    initialBinding: StatusMessageBinding?,
+    private val logger: Logger,
+    private val snapshotProvider: () -> CompletableFuture<ServerSnapshot>,
+    private val onBindingChanged: (channelId: Long?, binding: StatusMessageBinding?) -> Unit,
+    private val onMessageIdChanged: (binding: StatusMessageBinding?) -> Unit,
+) {
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "MkBridge-Discord").apply { isDaemon = true }
+    }
+
+    @Volatile
+    private var settings: BridgeSettings = initialSettings
+
+    @Volatile
+    private var texts: DiscordTexts = initialTexts
+
+    @Volatile
+    private var state: ConnectionState = if (initialSettings.hasConfiguredToken) {
+        ConnectionState.DISCONNECTED
+    } else {
+        ConnectionState.UNCONFIGURED
+    }
+
+    @Volatile
+    private var botTag: String? = null
+
+    @Volatile
+    private var currentChannelId: Long? = initialSettings.statusChannelId
+
+    @Volatile
+    private var currentMessageId: Long? = initialSettings.statusChannelId?.let { initialBinding.messageIdFor(it) }
+
+    @Volatile
+    private var jda: JDA? = null
+
+    @Volatile
+    private var shuttingDown = false
+
+    private var lastPresenceText: String? = null
+    private var lastChannelError: String? = null
+
+    fun runtimeStatus(): BridgeRuntimeStatus = BridgeRuntimeStatus(
+        state = state,
+        botTag = botTag,
+        channelId = currentChannelId,
+        messageId = currentMessageId,
+    )
+
+    fun start() {
+        val currentSettings = settings
+        if (!currentSettings.hasConfiguredToken) {
+            state = ConnectionState.UNCONFIGURED
+            logger.warning("Brak tokena bota Discord. Uzupełnij discord.token w plugins/MkBridge/config.yml i wykonaj /mkbridge reload.")
+            return
+        }
+
+        state = ConnectionState.CONNECTING
+        executor.execute {
+            if (shuttingDown) return@execute
+            try {
+                val built = JDABuilder.createLight(currentSettings.botToken, EnumSet.noneOf(GatewayIntent::class.java))
+                    .setEnableShutdownHook(false)
+                    .addEventListeners(DiscordListener())
+                    .build()
+                if (shuttingDown) {
+                    built.shutdownNow()
+                } else {
+                    jda = built
+                }
+            } catch (_: InvalidTokenException) {
+                state = ConnectionState.DISCONNECTED
+                logger.warning("Nieprawidłowy token bota Discord w config.yml.")
+            } catch (e: Exception) {
+                state = ConnectionState.DISCONNECTED
+                logger.warning("Nie udało się uruchomić bota Discord: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    fun updateConfig(newSettings: BridgeSettings, newTexts: DiscordTexts, binding: StatusMessageBinding?) {
+        settings = newSettings
+        texts = newTexts
+        if (newSettings.statusChannelId != currentChannelId) {
+            currentChannelId = newSettings.statusChannelId
+            currentMessageId = newSettings.statusChannelId?.let { binding.messageIdFor(it) }
+            lastChannelError = null
+        } else if (currentMessageId == null && currentChannelId != null) {
+            currentMessageId = binding.messageIdFor(currentChannelId!!)
+        }
+        lastPresenceText = null
+    }
+
+    fun requestPublish(snapshot: ServerSnapshot): CompletableFuture<Boolean> {
+        val result = CompletableFuture<Boolean>()
+        if (shuttingDown || jda == null || state != ConnectionState.CONNECTED) {
+            result.complete(false)
+            return result
+        }
+        try {
+            executor.execute {
+                result.complete(publishSnapshot(snapshot))
+            }
+        } catch (_: Exception) {
+            result.complete(false)
+        }
+        return result
+    }
+
+    fun shutdown(offlineSnapshot: ServerSnapshot?) {
+        shuttingDown = true
+        val activeJda = jda
+        val channelId = currentChannelId
+        val messageId = currentMessageId
+
+        if (offlineSnapshot != null && activeJda != null && state == ConnectionState.CONNECTED && channelId != null && messageId != null) {
+            try {
+                val finalEdit = executor.submit<Unit> {
+                    editExistingMessageOnly(activeJda, channelId, messageId, offlineSnapshot)
+                }
+                finalEdit.get(SHUTDOWN_EDIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            } catch (_: Exception) {
+                // Best-effort offline update; never delay server stop beyond the bounded timeout.
+            }
+        }
+
+        if (activeJda != null) {
+            activeJda.shutdown()
+            try {
+                if (!activeJda.awaitShutdown(JDA_SHUTDOWN_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                    activeJda.shutdownNow()
+                }
+            } catch (_: InterruptedException) {
+                activeJda.shutdownNow()
+                Thread.currentThread().interrupt()
+            }
+            jda = null
+        }
+
+        state = if (settings.hasConfiguredToken) ConnectionState.DISCONNECTED else ConnectionState.UNCONFIGURED
+        executor.shutdownNow()
+    }
+
+    private fun registerSlashCommands(api: JDA) {
+        val setupCmd = SubcommandData("setup", "Ustaw kanał embeda ze statusem serwera")
+            .addOptions(
+                OptionData(OptionType.CHANNEL, "channel", "Docelowy kanał (domyślnie bieżący)", false)
+                    .setChannelTypes(ChannelType.TEXT, ChannelType.NEWS)
+            )
+        val removeCmd = SubcommandData("remove", "Wyłącz i usuń kanał statusu serwera")
+        val refreshCmd = SubcommandData("refresh", "Natychmiast odśwież embed statusu serwera")
+
+        val statusGroup = SubcommandGroupData("status", "Konfiguracja i obsługa embeda statusu")
+            .addSubcommands(setupCmd, removeCmd, refreshCmd)
+
+        val rootCommand = Commands.slash("mkbridge", "Zarządzanie mostem MkBridge")
+            .setContexts(InteractionContextType.GUILD)
+            .setDefaultPermissions(DefaultMemberPermissions.enabledFor(Permission.MANAGE_SERVER))
+            .addSubcommandGroups(statusGroup)
+
+        val configuredGuildId = settings.guildId
+        if (configuredGuildId != null) {
+            val guild = api.getGuildById(configuredGuildId)
+            if (guild != null) {
+                guild.updateCommands().addCommands(rootCommand).queue(
+                    { logger.info("Zarejestrowano komendy slash MkBridge na serwerze Discord (${guild.name}).") },
+                    { err -> logger.warning("Nie udało się zarejestrować komend slash na serwerze Discord: ${err.message}") },
+                )
+                api.updateCommands().queue()
+                return
+            }
+            logger.warning("Nie znaleziono serwera Discord o ID $configuredGuildId, rejestruję komendy globalnie.")
+        }
+
+        api.updateCommands().addCommands(rootCommand).queue(
+            { logger.info("Zarejestrowano globalne komendy slash MkBridge.") },
+            { err -> logger.warning("Nie udało się zarejestrować globalnych komend slash: ${err.message}") },
+        )
+    }
+
+    private fun publishSnapshot(snapshot: ServerSnapshot): Boolean {
+        val api = jda ?: return false
+        if (shuttingDown || state != ConnectionState.CONNECTED) return false
+
+        val currentSettings = settings
+        val currentTexts = texts
+        updatePresenceIfNeeded(api, snapshot, currentSettings, currentTexts)
+
+        val channelId = currentChannelId ?: return true
+        val channel = api.getChannelById(GuildMessageChannel::class.java, channelId)
+        if (channel == null) {
+            warnChannelOnce("Nie znaleziono kanału Discord o ID $channelId (sprawdź status.channel-id lub uprawnienia bota).")
+            return false
+        }
+
+        val missing = missingPermissions(channel)
+        if (missing.isNotEmpty()) {
+            warnChannelOnce("Brak uprawnień na kanale #${channel.name}: ${missing.joinToString(", ") { it.getName() }}.")
+            return false
+        }
+
+        val embed = buildStatusEmbed(snapshot, currentSettings, currentTexts)
+        val existingMessageId = currentMessageId
+        if (existingMessageId != null) {
+            try {
+                channel.editMessageEmbedsById(existingMessageId, embed).complete()
+                lastChannelError = null
+                return true
+            } catch (e: ErrorResponseException) {
+                if (e.errorResponse == ErrorResponse.UNKNOWN_MESSAGE) {
+                    currentMessageId = null
+                    onMessageIdChanged(null)
+                } else {
+                    warnChannelOnce("Błąd aktualizacji embeda na #${channel.name}: ${e.meaning}")
+                    return false
+                }
+            } catch (e: PermissionException) {
+                warnChannelOnce("Brak uprawnień do edycji embeda na #${channel.name}: ${e.permission.getName()}")
+                return false
+            } catch (e: Exception) {
+                warnChannelOnce("Nie udało się zaktualizować embeda na #${channel.name}: ${e.message ?: e.javaClass.simpleName}")
+                return false
+            }
+        }
+
+        return try {
+            val sent = channel.sendMessageEmbeds(embed).complete()
+            currentMessageId = sent.idLong
+            onMessageIdChanged(StatusMessageBinding(channelId, sent.idLong))
+            lastChannelError = null
+            true
+        } catch (e: ErrorResponseException) {
+            warnChannelOnce("Błąd wysyłania embeda na #${channel.name}: ${e.meaning}")
+            false
+        } catch (e: PermissionException) {
+            warnChannelOnce("Brak uprawnień do wysłania embeda na #${channel.name}: ${e.permission.getName()}")
+            false
+        } catch (e: Exception) {
+            warnChannelOnce("Nie udało się wysłać embeda na #${channel.name}: ${e.message ?: e.javaClass.simpleName}")
+            false
+        }
+    }
+
+    private fun editExistingMessageOnly(
+        api: JDA,
+        channelId: Long,
+        messageId: Long,
+        snapshot: ServerSnapshot,
+    ) {
+        val channel = api.getChannelById(GuildMessageChannel::class.java, channelId) ?: return
+        if (missingPermissions(channel).isNotEmpty()) return
+        val embed = buildStatusEmbed(snapshot, settings, texts)
+        try {
+            channel.editMessageEmbedsById(messageId, embed).complete()
+        } catch (_: Exception) {
+            // Shutdown must stay fast and never spam errors if Discord is unreachable.
+        }
+    }
+
+    private fun updatePresenceIfNeeded(
+        api: JDA,
+        snapshot: ServerSnapshot,
+        currentSettings: BridgeSettings,
+        currentTexts: DiscordTexts,
+    ) {
+        if (!currentSettings.updateBotPresence) {
+            if (lastPresenceText != null) {
+                api.presence.activity = null
+                lastPresenceText = null
+            }
+            return
+        }
+        if (!snapshot.online) return
+        val presenceText = formatBotPresence(snapshot, currentTexts)
+        if (presenceText != lastPresenceText) {
+            api.presence.activity = Activity.playing(presenceText)
+            lastPresenceText = presenceText
+        }
+    }
+
+    private fun handleSetupCommand(event: SlashCommandInteractionEvent) {
+        val currentTexts = texts
+        val optionChannel = event.getOption("channel")?.asChannel
+        val targetChannel: GuildMessageChannel? = if (optionChannel != null) {
+            optionChannel as? GuildMessageChannel
+        } else {
+            event.channel as? GuildMessageChannel
+        }
+
+        if (targetChannel == null || targetChannel.type !in SUPPORTED_TEXT_TYPES) {
+            event.hook.editOriginal(currentTexts.cmdSetupInvalidChannel).queue()
+            return
+        }
+
+        val missing = missingPermissions(targetChannel)
+        if (missing.isNotEmpty()) {
+            val permsText = missing.joinToString(", ") { it.getName() }
+            event.hook.editOriginal(
+                formatDiscordTemplate(
+                    currentTexts.cmdSetupNoPerms,
+                    "channel_id" to targetChannel.id,
+                    "permissions" to permsText,
+                )
+            ).queue()
+            return
+        }
+
+        val snapshot = captureSnapshotBlocking()
+        if (snapshot == null) {
+            event.hook.editOriginal(
+                formatDiscordTemplate(currentTexts.cmdSetupFailed, "channel_id" to targetChannel.id)
+            ).queue()
+            return
+        }
+
+        executor.execute {
+            if (shuttingDown) return@execute
+            val api = jda ?: return@execute
+            val previousChannelId = currentChannelId
+            val previousMessageId = currentMessageId
+
+            try {
+                val embed = buildStatusEmbed(snapshot, settings, texts)
+                val sent = targetChannel.sendMessageEmbeds(embed).complete()
+                val newBinding = StatusMessageBinding(targetChannel.idLong, sent.idLong)
+
+                if (previousChannelId != null && previousMessageId != null) {
+                    deleteMessageQuietly(api, previousChannelId, previousMessageId)
+                }
+
+                currentChannelId = targetChannel.idLong
+                currentMessageId = sent.idLong
+                lastChannelError = null
+                onBindingChanged(targetChannel.idLong, newBinding)
+                updatePresenceIfNeeded(api, snapshot, settings, texts)
+
+                event.hook.editOriginal(
+                    formatDiscordTemplate(texts.cmdSetupSuccess, "channel_id" to targetChannel.id)
+                ).queue()
+            } catch (e: Exception) {
+                logger.warning("Nie udało się ustawić kanału statusu #${targetChannel.name}: ${e.message ?: e.javaClass.simpleName}")
+                event.hook.editOriginal(
+                    formatDiscordTemplate(texts.cmdSetupFailed, "channel_id" to targetChannel.id)
+                ).queue()
+            }
+        }
+    }
+
+    private fun handleRemoveCommand(event: SlashCommandInteractionEvent) {
+        val existingChannelId = currentChannelId
+        if (existingChannelId == null) {
+            event.hook.editOriginal(texts.cmdRemoveNotSet).queue()
+            return
+        }
+
+        executor.execute {
+            val api = jda
+            val existingMessageId = currentMessageId
+            if (api != null && existingMessageId != null) {
+                deleteMessageQuietly(api, existingChannelId, existingMessageId)
+            }
+            currentChannelId = null
+            currentMessageId = null
+            lastChannelError = null
+            onBindingChanged(null, null)
+            event.hook.editOriginal(texts.cmdRemoveSuccess).queue()
+        }
+    }
+
+    private fun handleRefreshCommand(event: SlashCommandInteractionEvent) {
+        if (currentChannelId == null) {
+            event.hook.editOriginal(texts.cmdRefreshNotSet).queue()
+            return
+        }
+
+        val snapshot = captureSnapshotBlocking()
+        if (snapshot == null) {
+            event.hook.editOriginal(texts.cmdRefreshFailed).queue()
+            return
+        }
+
+        executor.execute {
+            val ok = publishSnapshot(snapshot)
+            val reply = if (ok) texts.cmdRefreshSuccess else texts.cmdRefreshFailed
+            event.hook.editOriginal(reply).queue()
+        }
+    }
+
+    private fun captureSnapshotBlocking(): ServerSnapshot? = try {
+        snapshotProvider().get(SNAPSHOT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun deleteMessageQuietly(api: JDA, channelId: Long, messageId: Long) {
+        try {
+            val oldChannel = api.getChannelById(GuildMessageChannel::class.java, channelId) ?: return
+            oldChannel.deleteMessageById(messageId).complete()
+        } catch (_: Exception) {
+            // Message may already be deleted or in a channel the bot no longer sees.
+        }
+    }
+
+    private fun missingPermissions(channel: GuildMessageChannel): List<Permission> {
+        val selfMember = channel.guild.selfMember
+        return REQUIRED_CHANNEL_PERMISSIONS.filter { !selfMember.hasPermission(channel, it) }
+    }
+
+    private fun warnChannelOnce(message: String) {
+        if (message != lastChannelError) {
+            lastChannelError = message
+            logger.warning(message)
+        }
+    }
+
+    private inner class DiscordListener : ListenerAdapter() {
+
+        override fun onReady(event: ReadyEvent) {
+            val selfUser = event.jda.selfUser
+            botTag = if (selfUser.discriminator == "0000") "@${selfUser.name}" else selfUser.asTag
+            state = ConnectionState.CONNECTED
+            logger.info("Połączono z Discordem jako $botTag.")
+
+            registerSlashCommands(event.jda)
+            snapshotProvider().thenAccept { snapshot ->
+                requestPublish(snapshot)
+            }
+        }
+
+        override fun onSessionResume(event: SessionResumeEvent) {
+            state = ConnectionState.CONNECTED
+        }
+
+        override fun onSessionRecreate(event: SessionRecreateEvent) {
+            state = ConnectionState.CONNECTED
+        }
+
+        override fun onSessionDisconnect(event: SessionDisconnectEvent) {
+            if (!shuttingDown) {
+                state = ConnectionState.CONNECTING
+            }
+        }
+
+        override fun onSessionInvalidate(event: SessionInvalidateEvent) {
+            if (!shuttingDown) {
+                state = ConnectionState.CONNECTING
+            }
+        }
+
+        override fun onShutdown(event: ShutdownEvent) {
+            state = if (settings.hasConfiguredToken) ConnectionState.DISCONNECTED else ConnectionState.UNCONFIGURED
+        }
+
+        override fun onSlashCommandInteraction(event: SlashCommandInteractionEvent) {
+            if (event.name != "mkbridge" || event.subcommandGroup != "status") return
+
+            event.deferReply(true).queue(
+                {
+                    when (event.subcommandName) {
+                        "setup" -> handleSetupCommand(event)
+                        "remove" -> handleRemoveCommand(event)
+                        "refresh" -> handleRefreshCommand(event)
+                    }
+                },
+                { err -> logger.warning("Nie udało się odpowiedzieć na interakcję Discord: ${err.message}") },
+            )
+        }
+    }
+
+    companion object {
+        private val SUPPORTED_TEXT_TYPES = EnumSet.of(
+            ChannelType.TEXT,
+            ChannelType.NEWS,
+            ChannelType.GUILD_PUBLIC_THREAD,
+            ChannelType.GUILD_NEWS_THREAD,
+            ChannelType.GUILD_PRIVATE_THREAD,
+        )
+    }
+}
