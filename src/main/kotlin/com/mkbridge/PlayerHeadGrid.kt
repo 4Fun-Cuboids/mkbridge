@@ -12,6 +12,7 @@ import kotlin.math.roundToInt
 
 internal const val GRID_CANVAS_SIZE = 256
 internal const val GRID_LINE_WIDTH = 2
+internal const val MIN_GRID_SIDE = 3
 internal const val MAX_GRID_SIDE = 8
 internal const val MAX_GRID_SLOTS = MAX_GRID_SIDE * MAX_GRID_SIDE
 internal const val GRID_EMPTY_CELL_BG = 0x1A000000
@@ -231,16 +232,16 @@ internal data class GridLayout(
     fun cellY(row: Int): Int = origin + lineWidth + row * (cellSize + lineWidth)
 }
 
-internal fun gridSideForSlots(slotCount: Int): Int {
-    val clamped = slotCount.coerceAtLeast(1)
-    for (side in 1 until MAX_GRID_SIDE) {
+internal fun gridSideForCount(playerCount: Int): Int {
+    val clamped = playerCount.coerceAtLeast(1)
+    for (side in MIN_GRID_SIDE until MAX_GRID_SIDE) {
         if (clamped <= side * side) return side
     }
     return MAX_GRID_SIDE
 }
 
 internal fun computeGridLayout(side: Int): GridLayout {
-    val safeSide = side.coerceIn(1, MAX_GRID_SIDE)
+    val safeSide = side.coerceIn(MIN_GRID_SIDE, MAX_GRID_SIDE)
     val cellSize = (GRID_CANVAS_SIZE - (safeSide + 1) * GRID_LINE_WIDTH) / safeSide
     val gridExtent = safeSide * cellSize + (safeSide + 1) * GRID_LINE_WIDTH
     val origin = (GRID_CANVAS_SIZE - gridExtent) / 2
@@ -256,10 +257,9 @@ internal fun computeGridLayout(side: Int): GridLayout {
 internal fun renderHeadGridImage(
     heads: List<PixelImage>,
     totalPlayers: Int,
-    maxPlayers: Int = totalPlayers,
 ): PixelImage {
     val canvas = PixelImage(GRID_CANVAS_SIZE, GRID_CANVAS_SIZE, hasAlpha = true)
-    val side = gridSideForSlots(maxOf(maxPlayers, totalPlayers))
+    val side = gridSideForCount(totalPlayers)
     val layout = computeGridLayout(side)
     val cell = layout.cellSize
     val totalCells = side * side
@@ -333,8 +333,8 @@ private fun drawOverflowBadge(canvas: PixelImage, x: Int, y: Int, size: Int, ove
     }
 }
 
-internal fun renderHeadGrid(players: List<PlayerInfo>, maxPlayers: Int, cache: PlayerHeadCache): RenderedHeadGrid {
-    val side = gridSideForSlots(maxOf(maxPlayers, players.size))
+internal fun renderHeadGrid(players: List<PlayerInfo>, cache: PlayerHeadCache): RenderedHeadGrid {
+    val side = gridSideForCount(players.size)
     val totalCells = side * side
     val visibleLimit = if (players.size > totalCells) totalCells - 1 else totalCells
     val visiblePlayers = players.take(visibleLimit)
@@ -344,12 +344,12 @@ internal fun renderHeadGrid(players: List<PlayerInfo>, maxPlayers: Int, cache: P
         if (result.isFallback) usedFallback = true
         result.image
     }
-    val gridImage = renderHeadGridImage(heads, players.size, maxPlayers)
+    val gridImage = renderHeadGridImage(heads, players.size)
     return RenderedHeadGrid(encodePng(gridImage), usedFallback)
 }
 
-internal fun gridCacheKey(players: List<PlayerInfo>, maxPlayers: Int): String {
-    val side = gridSideForSlots(maxOf(maxPlayers, players.size))
+internal fun gridCacheKey(players: List<PlayerInfo>): String {
+    val side = gridSideForCount(players.size)
     val totalCells = side * side
     val visibleLimit = if (players.size > totalCells) totalCells - 1 else totalCells
     val visiblePart = players.take(visibleLimit).joinToString("|") { it.headCacheKey }
