@@ -91,7 +91,7 @@ class PixelImage(
         pixels[index] = (outA shl 24) or (outR shl 16) or (outG shl 8) or outB
     }
 
-    fun fillRect(x: Int, y: Int, w: Int, h: Int, argb: Int) {
+    fun fillRect(x: Int, y: Int, w: Int, h: Int, argb: Int, alphaBlend: Boolean = false) {
         if (w <= 0 || h <= 0) return
         val x0 = maxOf(0, x)
         val y0 = maxOf(0, y)
@@ -100,7 +100,7 @@ class PixelImage(
         if (x0 >= x1 || y0 >= y1) return
 
         val alpha = (argb ushr 24) and 0xFF
-        if (alpha == 255) {
+        if (!alphaBlend || alpha == 255) {
             for (py in y0 until y1) {
                 val rowStart = py * width
                 for (px in x0 until x1) {

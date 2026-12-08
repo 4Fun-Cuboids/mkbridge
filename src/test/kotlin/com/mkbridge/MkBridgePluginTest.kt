@@ -397,23 +397,40 @@ class MkBridgePluginTest {
 
     @Test
     fun headGridRendersExactSquareDimensionsForAllGridSizesAndOverflow() {
-        assertEquals(1, gridSideForCount(1))
-        assertEquals(2, gridSideForCount(2))
-        assertEquals(2, gridSideForCount(4))
-        assertEquals(3, gridSideForCount(5))
-        assertEquals(3, gridSideForCount(9))
-        assertEquals(4, gridSideForCount(10))
-        assertEquals(4, gridSideForCount(20))
+        val expectedSides = mapOf(
+            0 to 1,
+            1 to 1,
+            2 to 2,
+            4 to 2,
+            5 to 3,
+            9 to 3,
+            10 to 4,
+            16 to 4,
+            17 to 5,
+            20 to 5,
+            25 to 5,
+            36 to 6,
+            49 to 7,
+            64 to 8,
+            200 to 8,
+        )
+        for ((slots, expectedSide) in expectedSides) {
+            assertEquals(expectedSide, gridSideForSlots(slots), "slots=$slots")
+        }
 
-        val cache = PlayerHeadCache(maxEntries = 64) { player ->
+        val cache = PlayerHeadCache(maxEntries = 128) { player ->
             val rgb = Color.getHSBColor((player.name.hashCode() and 0xFF) / 255f, 0.8f, 0.85f).rgb
             PixelImage(8, 8).apply { fillRect(0, 0, 8, 8, rgb) }
         }
 
-        fun decode(players: List<PlayerInfo>): BufferedImage {
-            val rendered = renderHeadGrid(players, cache)
+        fun decode(players: List<PlayerInfo>, maxPlayers: Int): PixelImage {
+            val rendered = renderHeadGrid(players, maxPlayers, cache)
             assertFalse(rendered.usedFallback)
-            return ImageIO.read(ByteArrayInputStream(rendered.pngBytes)).also { img ->
+            val awtImg = ImageIO.read(ByteArrayInputStream(rendered.pngBytes))
+            assertNotNull(awtImg)
+            assertEquals(GRID_CANVAS_SIZE, awtImg.width)
+            assertEquals(GRID_CANVAS_SIZE, awtImg.height)
+            return decodePng(rendered.pngBytes)!!.also { img ->
                 assertEquals(GRID_CANVAS_SIZE, img.width)
                 assertEquals(GRID_CANVAS_SIZE, img.height)
             }
@@ -423,33 +440,55 @@ class MkBridgePluginTest {
             PlayerInfo(UUID.nameUUIDFromBytes("Player$idx".toByteArray()), "Player$idx", "https://textures.example/$idx.png")
         }
 
-        val img1 = decode(makePlayers(1))
-        assertTrue((img1.getRGB(128, 128) ushr 24) == 255)
+        fun centerPixel(img: PixelImage, layout: GridLayout, col: Int, row: Int): Int =
+            img.getArgb(layout.cellX(col) + layout.cellSize / 2, layout.cellY(row) + layout.cellSize / 2)
 
-        val img2 = decode(makePlayers(2))
-        assertTrue((img2.getRGB(60, 60) ushr 24) == 255) // slot 0
-        assertTrue((img2.getRGB(180, 60) ushr 24) == 255) // slot 1
-        assertEquals(0, img2.getRGB(128, 60) ushr 24) // center vertical gap
-        assertEquals(0, img2.getRGB(60, 180) ushr 24) // empty bottom row
+        // 1 player alone on a 20-slot server uses a 5x5 grid: occupies cell (0,0) only, empty cells & lines remain subtle.
+        val layout5 = computeGridLayout(5)
+        val imgAlone20 = decode(makePlayers(1), maxPlayers = 20)
+        assertEquals(255, centerPixel(imgAlone20, layout5, 0, 0) ushr 24)
+        assertEquals(GRID_EMPTY_CELL_BG, centerPixel(imgAlone20, layout5, 1, 0))
+        assertEquals(GRID_EMPTY_CELL_BG, centerPixel(imgAlone20, layout5, 0, 1))
+        assertEquals(GRID_EMPTY_CELL_BG, centerPixel(imgAlone20, layout5, 4, 4))
+        assertEquals(GRID_LINE_COLOR, imgAlone20.getArgb(layout5.origin, layout5.origin))
+        assertEquals(GRID_LINE_COLOR, imgAlone20.getArgb(layout5.cellX(0) + layout5.cellSize, layout5.cellY(0) + 10))
+        assertEquals(GRID_LINE_COLOR, imgAlone20.getArgb(layout5.cellX(0) + layout5.cellSize, layout5.cellY(0) + layout5.cellSize))
 
-        val img4 = decode(makePlayers(4))
-        assertTrue((img4.getRGB(180, 180) ushr 24) == 255)
+        // 1 player on a 1-slot server fills the single 1x1 cell.
+        val img1Of1 = decode(makePlayers(1), maxPlayers = 1)
+        assertEquals(255, img1Of1.getArgb(128, 128) ushr 24)
 
-        val img9 = decode(makePlayers(9))
-        assertTrue((img9.getRGB(216, 216) ushr 24) == 255)
-        assertEquals(0, img9.getRGB(82, 40) ushr 24) // 8px gap between 80px cells
+        // 2 players on a 4-slot server use a 2x2 grid.
+        val layout2 = computeGridLayout(2)
+        val img2Of4 = decode(makePlayers(2), maxPlayers = 4)
+        assertEquals(255, centerPixel(img2Of4, layout2, 0, 0) ushr 24)
+        assertEquals(255, centerPixel(img2Of4, layout2, 1, 0) ushr 24)
+        assertEquals(GRID_EMPTY_CELL_BG, centerPixel(img2Of4, layout2, 0, 1))
+        assertEquals(GRID_LINE_COLOR, img2Of4.getArgb(layout2.cellX(0) + layout2.cellSize, layout2.cellY(0) + 20))
 
-        val img16 = decode(makePlayers(16))
-        assertTrue((img16.getRGB(220, 220) ushr 24) == 255)
+        // Online players exceeding maxPlayers expand the grid cleanly (5 on 4 slots -> 3x3).
+        val layout3 = computeGridLayout(3)
+        val img5Over4 = decode(makePlayers(5), maxPlayers = 4)
+        assertEquals(255, centerPixel(img5Over4, layout3, 1, 1) ushr 24)
 
-        val players20 = makePlayers(20)
-        val img20 = decode(players20)
-        // Bottom-right slot (x = 196..251, y = 196..251) contains the dark overflow badge with white pixel "+5".
-        assertEquals(0xFF2B2D31.toInt(), img20.getRGB(200, 200))
+        // 70 players on 100 slots -> 8x8 grid with "+7" overflow badge in cell (7,7).
+        val players70 = makePlayers(70)
+        val layout8 = computeGridLayout(8)
+        val img70 = decode(players70, maxPlayers = 100)
+        val badgeX = layout8.cellX(7)
+        val badgeY = layout8.cellY(7)
+        assertEquals(0xFF2B2D31.toInt(), img70.getArgb(badgeX + 3, badgeY + 3))
+        val hasWhiteGlyph = (0 until layout8.cellSize).any { dy ->
+            (0 until layout8.cellSize).any { dx ->
+                img70.getArgb(badgeX + dx, badgeY + dy) == 0xFFFFFFFF.toInt()
+            }
+        }
+        assertTrue(hasWhiteGlyph)
 
-        // gridCacheKey captures both player identity and overflow count changes.
-        assertEquals(gridCacheKey(players20), gridCacheKey(players20.toList()))
-        assertTrue(gridCacheKey(players20) != gridCacheKey(makePlayers(21)))
+        // gridCacheKey captures player identity, slot-driven grid side, and overflow count.
+        assertEquals(gridCacheKey(players70, 100), gridCacheKey(players70.toList(), 100))
+        assertTrue(gridCacheKey(makePlayers(1), 4) != gridCacheKey(makePlayers(1), 20))
+        assertTrue(gridCacheKey(players70, 100) != gridCacheKey(makePlayers(71), 100))
     }
 
     @Test

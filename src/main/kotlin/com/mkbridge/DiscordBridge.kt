@@ -363,7 +363,7 @@ class DiscordBridge(
             return
         }
 
-        val key = gridCacheKey(snapshot.players)
+        val key = gridCacheKey(snapshot.players, snapshot.maxPlayers)
         val now = Instant.now()
         val uploadedAt = lastThumbnailUploadedAt
         val cdnFresh = lastThumbnailUrl != null &&
@@ -385,7 +385,7 @@ class DiscordBridge(
             return
         }
 
-        val rendered = renderHeadGrid(snapshot.players, headCache)
+        val rendered = renderHeadGrid(snapshot.players, snapshot.maxPlayers, headCache)
         val filename = "heads-${shortHash(key)}.png"
         val embed = buildStatusEmbed(snapshot, currentSettings, currentTexts, thumbnailUrl = "attachment://$filename")
         val edited = channel.editMessageEmbedsById(messageId, embed)
@@ -409,8 +409,8 @@ class DiscordBridge(
             return sent
         }
 
-        val key = gridCacheKey(snapshot.players)
-        val rendered = renderHeadGrid(snapshot.players, headCache)
+        val key = gridCacheKey(snapshot.players, snapshot.maxPlayers)
+        val rendered = renderHeadGrid(snapshot.players, snapshot.maxPlayers, headCache)
         val filename = "heads-${shortHash(key)}.png"
         val embed = buildStatusEmbed(snapshot, currentSettings, currentTexts, thumbnailUrl = "attachment://$filename")
         val sent = channel.sendMessageEmbeds(embed)
