@@ -292,6 +292,11 @@ class MkBridgePluginTest {
         assertNull(onlineEmbed.thumbnail)
         val withThumbnail = buildStatusEmbed(onlineSnapshot, settings, texts, thumbnailUrl = "attachment://heads-test.png")
         assertEquals("attachment://heads-test.png", withThumbnail.thumbnail?.url)
+
+        assertTrue(isCleanEmbeddedThumbnail(attachmentsEmpty = true, thumbnailUrl = "https://cdn.discordapp.com/attachments/1/2/heads.png"))
+        assertFalse(isCleanEmbeddedThumbnail(attachmentsEmpty = false, thumbnailUrl = "https://cdn.discordapp.com/attachments/1/2/heads.png"))
+        assertFalse(isCleanEmbeddedThumbnail(attachmentsEmpty = true, thumbnailUrl = null))
+        assertFalse(isCleanEmbeddedThumbnail(attachmentsEmpty = true, thumbnailUrl = "   "))
     }
 
     @Test

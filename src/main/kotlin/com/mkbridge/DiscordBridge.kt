@@ -43,10 +43,12 @@ private val REQUIRED_CHANNEL_PERMISSIONS = EnumSet.of(
     Permission.MESSAGE_EMBED_LINKS,
 )
 
-private val THUMBNAIL_CDN_REFRESH_INTERVAL: Duration = Duration.ofHours(6)
 private const val SNAPSHOT_TIMEOUT_SECONDS = 5L
 private const val SHUTDOWN_EDIT_TIMEOUT_SECONDS = 4L
 private const val JDA_SHUTDOWN_TIMEOUT_SECONDS = 3L
+
+internal fun isCleanEmbeddedThumbnail(attachmentsEmpty: Boolean, thumbnailUrl: String?): Boolean =
+    attachmentsEmpty && !thumbnailUrl.isNullOrBlank()
 
 enum class ConnectionState {
     UNCONFIGURED,
@@ -111,10 +113,12 @@ class DiscordBridge(
 
     // Serialized on the single-thread executor so thumbnail reuse/upload never races.
     private var lastGridKey: String? = null
-    private var lastThumbnailUrl: String? = null
+    private var lastGridFilename: String? = null
+    private var lastGridPngBytes: ByteArray? = null
     private var lastThumbnailUploadedAt: Instant? = null
     private var lastGridHadFallback: Boolean = false
-    private var hasMessageAttachment: Boolean = false
+    private var attachmentsKnownEmpty: Boolean = false
+    private var canReuseAttachmentWithoutUpload: Boolean = true
     private var warnedMissingAttachFiles: Boolean = false
 
     fun runtimeStatus(): BridgeRuntimeStatus = BridgeRuntimeStatus(
@@ -173,7 +177,7 @@ class DiscordBridge(
         lastPresenceText = null
         if (channelChanged) {
             executor.execute {
-                resetThumbnailState()
+                resetThumbnailState(attachmentsEmpty = false)
                 warnedMissingAttachFiles = false
             }
         }
@@ -297,7 +301,7 @@ class DiscordBridge(
             } catch (e: ErrorResponseException) {
                 if (e.errorResponse == ErrorResponse.UNKNOWN_MESSAGE) {
                     currentMessageId = null
-                    resetThumbnailState()
+                    resetThumbnailState(attachmentsEmpty = true)
                     onMessageIdChanged(null)
                 } else {
                     warnChannelOnce("Błąd aktualizacji embeda na #${channel.name}: ${e.meaning}")
@@ -355,43 +359,52 @@ class DiscordBridge(
         if (!shouldShowGrid) {
             val embed = buildStatusEmbed(snapshot, currentSettings, currentTexts, thumbnailUrl = null)
             val request = channel.editMessageEmbedsById(messageId, embed)
-            if (hasMessageAttachment) {
+            if (!attachmentsKnownEmpty) {
                 request.setAttachments(emptyList())
             }
-            request.complete()
-            resetThumbnailState()
+            val edited = request.complete()
+            resetThumbnailState(attachmentsEmpty = edited.attachments.isEmpty())
             return
         }
 
         val key = gridCacheKey(snapshot.players, snapshot.maxPlayers)
         val now = Instant.now()
         val uploadedAt = lastThumbnailUploadedAt
-        val cdnFresh = lastThumbnailUrl != null &&
-            uploadedAt != null &&
-            Duration.between(uploadedAt, now) < THUMBNAIL_CDN_REFRESH_INTERVAL
         val retryFallback = lastGridHadFallback &&
             uploadedAt != null &&
             Duration.between(uploadedAt, now) >= DEFAULT_HEAD_FAILURE_COOLDOWN
 
-        if (key == lastGridKey && cdnFresh && !retryFallback) {
-            val embed = buildStatusEmbed(snapshot, currentSettings, currentTexts, thumbnailUrl = lastThumbnailUrl)
-            val edited = channel.editMessageEmbedsById(messageId, embed).complete()
-            val refreshedUrl = edited.embeds.firstOrNull()?.thumbnail?.url
-            if (refreshedUrl != null) {
-                lastThumbnailUrl = refreshedUrl
-            } else {
-                resetThumbnailState(keepAttachmentFlag = true)
+        val cachedFilename = lastGridFilename
+        val cachedPngBytes = lastGridPngBytes
+        if (key == lastGridKey && cachedFilename != null && cachedPngBytes != null && !retryFallback) {
+            val embed = buildStatusEmbed(snapshot, currentSettings, currentTexts, thumbnailUrl = "attachment://$cachedFilename")
+            if (canReuseAttachmentWithoutUpload) {
+                val reusedCleanly = try {
+                    val edited = channel.editMessageEmbedsById(messageId, embed).complete()
+                    isCleanEmbeddedThumbnail(edited.attachments.isEmpty(), edited.embeds.firstOrNull()?.thumbnail?.url)
+                } catch (e: ErrorResponseException) {
+                    if (e.errorResponse == ErrorResponse.UNKNOWN_MESSAGE) throw e
+                    false
+                }
+                if (reusedCleanly) return
+                canReuseAttachmentWithoutUpload = false
             }
+
+            channel.editMessageEmbedsById(messageId, embed)
+                .setFiles(FileUpload.fromData(cachedPngBytes, cachedFilename))
+                .complete()
+            attachmentsKnownEmpty = false
+            lastThumbnailUploadedAt = now
             return
         }
 
         val rendered = renderHeadGrid(snapshot.players, snapshot.maxPlayers, headCache)
         val filename = "heads-${shortHash(key)}.png"
         val embed = buildStatusEmbed(snapshot, currentSettings, currentTexts, thumbnailUrl = "attachment://$filename")
-        val edited = channel.editMessageEmbedsById(messageId, embed)
+        channel.editMessageEmbedsById(messageId, embed)
             .setFiles(FileUpload.fromData(rendered.pngBytes, filename))
             .complete()
-        recordUploadedThumbnail(key, edited, rendered.usedFallback, now)
+        recordUploadedThumbnail(key, filename, rendered.pngBytes, rendered.usedFallback, now)
     }
 
     private fun sendStatusMessage(
@@ -405,7 +418,7 @@ class DiscordBridge(
         if (!shouldShowGrid) {
             val embed = buildStatusEmbed(snapshot, currentSettings, currentTexts, thumbnailUrl = null)
             val sent = channel.sendMessageEmbeds(embed).complete()
-            resetThumbnailState()
+            resetThumbnailState(attachmentsEmpty = true)
             return sent
         }
 
@@ -416,31 +429,32 @@ class DiscordBridge(
         val sent = channel.sendMessageEmbeds(embed)
             .setFiles(FileUpload.fromData(rendered.pngBytes, filename))
             .complete()
-        recordUploadedThumbnail(key, sent, rendered.usedFallback, Instant.now())
+        recordUploadedThumbnail(key, filename, rendered.pngBytes, rendered.usedFallback, Instant.now())
         return sent
     }
 
     private fun recordUploadedThumbnail(
         key: String,
-        message: Message,
+        filename: String,
+        pngBytes: ByteArray,
         usedFallback: Boolean,
         uploadedAt: Instant,
     ) {
         lastGridKey = key
-        lastThumbnailUrl = message.embeds.firstOrNull()?.thumbnail?.url
+        lastGridFilename = filename
+        lastGridPngBytes = pngBytes
         lastThumbnailUploadedAt = uploadedAt
         lastGridHadFallback = usedFallback
-        hasMessageAttachment = true
+        attachmentsKnownEmpty = false
     }
 
-    private fun resetThumbnailState(keepAttachmentFlag: Boolean = false) {
+    private fun resetThumbnailState(attachmentsEmpty: Boolean) {
         lastGridKey = null
-        lastThumbnailUrl = null
+        lastGridFilename = null
+        lastGridPngBytes = null
         lastThumbnailUploadedAt = null
         lastGridHadFallback = false
-        if (!keepAttachmentFlag) {
-            hasMessageAttachment = false
-        }
+        attachmentsKnownEmpty = attachmentsEmpty
     }
 
     private fun editExistingMessageOnly(
@@ -453,12 +467,10 @@ class DiscordBridge(
         if (missingPermissions(channel).isNotEmpty()) return
         val embed = buildStatusEmbed(snapshot, settings, texts, thumbnailUrl = null)
         try {
-            val request = channel.editMessageEmbedsById(messageId, embed)
-            if (hasMessageAttachment) {
-                request.setAttachments(emptyList())
-            }
-            request.complete()
-            resetThumbnailState()
+            channel.editMessageEmbedsById(messageId, embed)
+                .setAttachments(emptyList())
+                .complete()
+            resetThumbnailState(attachmentsEmpty = true)
         } catch (_: Exception) {
             // Shutdown must stay fast and never spam errors if Discord is unreachable.
         }
@@ -527,7 +539,7 @@ class DiscordBridge(
             val previousMessageId = currentMessageId
 
             try {
-                resetThumbnailState()
+                resetThumbnailState(attachmentsEmpty = true)
                 warnedMissingAttachFiles = false
                 val canAttachFiles = checkAttachFilesPermission(targetChannel, snapshot)
                 val sent = sendStatusMessage(targetChannel, snapshot, settings, texts, canAttachFiles)
@@ -571,7 +583,7 @@ class DiscordBridge(
             currentChannelId = null
             currentMessageId = null
             lastChannelError = null
-            resetThumbnailState()
+            resetThumbnailState(attachmentsEmpty = true)
             onBindingChanged(null, null)
             event.hook.editOriginal(texts.cmdRemoveSuccess).queue()
         }
