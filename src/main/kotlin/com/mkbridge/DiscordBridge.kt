@@ -4,6 +4,7 @@ import net.dv8tion.jda.api.JDA
 import net.dv8tion.jda.api.JDABuilder
 import net.dv8tion.jda.api.Permission
 import net.dv8tion.jda.api.entities.Activity
+import net.dv8tion.jda.api.entities.Message
 import net.dv8tion.jda.api.entities.channel.ChannelType
 import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
@@ -26,6 +27,9 @@ import net.dv8tion.jda.api.interactions.commands.build.SubcommandData
 import net.dv8tion.jda.api.interactions.commands.build.SubcommandGroupData
 import net.dv8tion.jda.api.requests.ErrorResponse
 import net.dv8tion.jda.api.requests.GatewayIntent
+import net.dv8tion.jda.api.utils.FileUpload
+import java.time.Duration
+import java.time.Instant
 import java.util.EnumSet
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutorService
@@ -39,6 +43,7 @@ private val REQUIRED_CHANNEL_PERMISSIONS = EnumSet.of(
     Permission.MESSAGE_EMBED_LINKS,
 )
 
+private val THUMBNAIL_CDN_REFRESH_INTERVAL: Duration = Duration.ofHours(6)
 private const val SNAPSHOT_TIMEOUT_SECONDS = 5L
 private const val SHUTDOWN_EDIT_TIMEOUT_SECONDS = 4L
 private const val JDA_SHUTDOWN_TIMEOUT_SECONDS = 3L
@@ -77,6 +82,9 @@ class DiscordBridge(
     private var texts: DiscordTexts = initialTexts
 
     @Volatile
+    private var headCache: PlayerHeadCache = PlayerHeadCache(initialSettings.headCacheSize)
+
+    @Volatile
     private var state: ConnectionState = if (initialSettings.hasConfiguredToken) {
         ConnectionState.DISCONNECTED
     } else {
@@ -100,6 +108,14 @@ class DiscordBridge(
 
     private var lastPresenceText: String? = null
     private var lastChannelError: String? = null
+
+    // Serialized on the single-thread executor so thumbnail reuse/upload never races.
+    private var lastGridKey: String? = null
+    private var lastThumbnailUrl: String? = null
+    private var lastThumbnailUploadedAt: Instant? = null
+    private var lastGridHadFallback: Boolean = false
+    private var hasMessageAttachment: Boolean = false
+    private var warnedMissingAttachFiles: Boolean = false
 
     fun runtimeStatus(): BridgeRuntimeStatus = BridgeRuntimeStatus(
         state = state,
@@ -140,9 +156,14 @@ class DiscordBridge(
     }
 
     fun updateConfig(newSettings: BridgeSettings, newTexts: DiscordTexts, binding: StatusMessageBinding?) {
+        val oldHeadCacheSize = settings.headCacheSize
         settings = newSettings
         texts = newTexts
-        if (newSettings.statusChannelId != currentChannelId) {
+        if (newSettings.headCacheSize != oldHeadCacheSize) {
+            headCache = PlayerHeadCache(newSettings.headCacheSize)
+        }
+        val channelChanged = newSettings.statusChannelId != currentChannelId
+        if (channelChanged) {
             currentChannelId = newSettings.statusChannelId
             currentMessageId = newSettings.statusChannelId?.let { binding.messageIdFor(it) }
             lastChannelError = null
@@ -150,6 +171,12 @@ class DiscordBridge(
             currentMessageId = binding.messageIdFor(currentChannelId!!)
         }
         lastPresenceText = null
+        if (channelChanged) {
+            executor.execute {
+                resetThumbnailState()
+                warnedMissingAttachFiles = false
+            }
+        }
     }
 
     fun requestPublish(snapshot: ServerSnapshot): CompletableFuture<Boolean> {
@@ -260,16 +287,17 @@ class DiscordBridge(
             return false
         }
 
-        val embed = buildStatusEmbed(snapshot, currentSettings, currentTexts)
+        val canAttachFiles = checkAttachFilesPermission(channel, snapshot)
         val existingMessageId = currentMessageId
         if (existingMessageId != null) {
             try {
-                channel.editMessageEmbedsById(existingMessageId, embed).complete()
+                editStatusMessage(channel, existingMessageId, snapshot, currentSettings, currentTexts, canAttachFiles)
                 lastChannelError = null
                 return true
             } catch (e: ErrorResponseException) {
                 if (e.errorResponse == ErrorResponse.UNKNOWN_MESSAGE) {
                     currentMessageId = null
+                    resetThumbnailState()
                     onMessageIdChanged(null)
                 } else {
                     warnChannelOnce("Błąd aktualizacji embeda na #${channel.name}: ${e.meaning}")
@@ -285,7 +313,7 @@ class DiscordBridge(
         }
 
         return try {
-            val sent = channel.sendMessageEmbeds(embed).complete()
+            val sent = sendStatusMessage(channel, snapshot, currentSettings, currentTexts, canAttachFiles)
             currentMessageId = sent.idLong
             onMessageIdChanged(StatusMessageBinding(channelId, sent.idLong))
             lastChannelError = null
@@ -302,6 +330,119 @@ class DiscordBridge(
         }
     }
 
+    private fun checkAttachFilesPermission(channel: GuildMessageChannel, snapshot: ServerSnapshot): Boolean {
+        val canAttach = channel.guild.selfMember.hasPermission(channel, Permission.MESSAGE_ATTACH_FILES)
+        if (canAttach) {
+            warnedMissingAttachFiles = false
+            return true
+        }
+        if (snapshot.online && snapshot.players.isNotEmpty() && !warnedMissingAttachFiles) {
+            warnedMissingAttachFiles = true
+            logger.warning("Brak uprawnienia Attach Files na kanale #${channel.name} — pomijam siatkę głów graczy.")
+        }
+        return false
+    }
+
+    private fun editStatusMessage(
+        channel: GuildMessageChannel,
+        messageId: Long,
+        snapshot: ServerSnapshot,
+        currentSettings: BridgeSettings,
+        currentTexts: DiscordTexts,
+        canAttachFiles: Boolean,
+    ) {
+        val shouldShowGrid = snapshot.online && snapshot.players.isNotEmpty() && canAttachFiles
+        if (!shouldShowGrid) {
+            val embed = buildStatusEmbed(snapshot, currentSettings, currentTexts, thumbnailUrl = null)
+            val request = channel.editMessageEmbedsById(messageId, embed)
+            if (hasMessageAttachment) {
+                request.setAttachments(emptyList())
+            }
+            request.complete()
+            resetThumbnailState()
+            return
+        }
+
+        val key = gridCacheKey(snapshot.players)
+        val now = Instant.now()
+        val uploadedAt = lastThumbnailUploadedAt
+        val cdnFresh = lastThumbnailUrl != null &&
+            uploadedAt != null &&
+            Duration.between(uploadedAt, now) < THUMBNAIL_CDN_REFRESH_INTERVAL
+        val retryFallback = lastGridHadFallback &&
+            uploadedAt != null &&
+            Duration.between(uploadedAt, now) >= DEFAULT_HEAD_FAILURE_COOLDOWN
+
+        if (key == lastGridKey && cdnFresh && !retryFallback) {
+            val embed = buildStatusEmbed(snapshot, currentSettings, currentTexts, thumbnailUrl = lastThumbnailUrl)
+            val edited = channel.editMessageEmbedsById(messageId, embed).complete()
+            val refreshedUrl = edited.embeds.firstOrNull()?.thumbnail?.url
+            if (refreshedUrl != null) {
+                lastThumbnailUrl = refreshedUrl
+            } else {
+                resetThumbnailState(keepAttachmentFlag = true)
+            }
+            return
+        }
+
+        val rendered = renderHeadGrid(snapshot.players, headCache)
+        val filename = "heads-${shortHash(key)}.png"
+        val embed = buildStatusEmbed(snapshot, currentSettings, currentTexts, thumbnailUrl = "attachment://$filename")
+        val edited = channel.editMessageEmbedsById(messageId, embed)
+            .setFiles(FileUpload.fromData(rendered.pngBytes, filename))
+            .complete()
+        recordUploadedThumbnail(key, edited, rendered.usedFallback, now)
+    }
+
+    private fun sendStatusMessage(
+        channel: GuildMessageChannel,
+        snapshot: ServerSnapshot,
+        currentSettings: BridgeSettings,
+        currentTexts: DiscordTexts,
+        canAttachFiles: Boolean,
+    ): Message {
+        val shouldShowGrid = snapshot.online && snapshot.players.isNotEmpty() && canAttachFiles
+        if (!shouldShowGrid) {
+            val embed = buildStatusEmbed(snapshot, currentSettings, currentTexts, thumbnailUrl = null)
+            val sent = channel.sendMessageEmbeds(embed).complete()
+            resetThumbnailState()
+            return sent
+        }
+
+        val key = gridCacheKey(snapshot.players)
+        val rendered = renderHeadGrid(snapshot.players, headCache)
+        val filename = "heads-${shortHash(key)}.png"
+        val embed = buildStatusEmbed(snapshot, currentSettings, currentTexts, thumbnailUrl = "attachment://$filename")
+        val sent = channel.sendMessageEmbeds(embed)
+            .setFiles(FileUpload.fromData(rendered.pngBytes, filename))
+            .complete()
+        recordUploadedThumbnail(key, sent, rendered.usedFallback, Instant.now())
+        return sent
+    }
+
+    private fun recordUploadedThumbnail(
+        key: String,
+        message: Message,
+        usedFallback: Boolean,
+        uploadedAt: Instant,
+    ) {
+        lastGridKey = key
+        lastThumbnailUrl = message.embeds.firstOrNull()?.thumbnail?.url
+        lastThumbnailUploadedAt = uploadedAt
+        lastGridHadFallback = usedFallback
+        hasMessageAttachment = true
+    }
+
+    private fun resetThumbnailState(keepAttachmentFlag: Boolean = false) {
+        lastGridKey = null
+        lastThumbnailUrl = null
+        lastThumbnailUploadedAt = null
+        lastGridHadFallback = false
+        if (!keepAttachmentFlag) {
+            hasMessageAttachment = false
+        }
+    }
+
     private fun editExistingMessageOnly(
         api: JDA,
         channelId: Long,
@@ -310,9 +451,14 @@ class DiscordBridge(
     ) {
         val channel = api.getChannelById(GuildMessageChannel::class.java, channelId) ?: return
         if (missingPermissions(channel).isNotEmpty()) return
-        val embed = buildStatusEmbed(snapshot, settings, texts)
+        val embed = buildStatusEmbed(snapshot, settings, texts, thumbnailUrl = null)
         try {
-            channel.editMessageEmbedsById(messageId, embed).complete()
+            val request = channel.editMessageEmbedsById(messageId, embed)
+            if (hasMessageAttachment) {
+                request.setAttachments(emptyList())
+            }
+            request.complete()
+            resetThumbnailState()
         } catch (_: Exception) {
             // Shutdown must stay fast and never spam errors if Discord is unreachable.
         }
@@ -381,8 +527,10 @@ class DiscordBridge(
             val previousMessageId = currentMessageId
 
             try {
-                val embed = buildStatusEmbed(snapshot, settings, texts)
-                val sent = targetChannel.sendMessageEmbeds(embed).complete()
+                resetThumbnailState()
+                warnedMissingAttachFiles = false
+                val canAttachFiles = checkAttachFilesPermission(targetChannel, snapshot)
+                val sent = sendStatusMessage(targetChannel, snapshot, settings, texts, canAttachFiles)
                 val newBinding = StatusMessageBinding(targetChannel.idLong, sent.idLong)
 
                 if (previousChannelId != null && previousMessageId != null) {
@@ -423,6 +571,7 @@ class DiscordBridge(
             currentChannelId = null
             currentMessageId = null
             lastChannelError = null
+            resetThumbnailState()
             onBindingChanged(null, null)
             event.hook.editOriginal(texts.cmdRemoveSuccess).queue()
         }

@@ -13,8 +13,10 @@ status:
   world: ""
   # Nazwa serwera wyświetlana w tytule embeda
   server-name: "Serwer Minecraft"
-  # Częstotliwość okresowego odświeżania embeda w sekundach (min. 15)
-  refresh-seconds: 60
+  # Częstotliwość okresowego odświeżania embeda w sekundach (min. 3)
+  refresh-seconds: 3
+  # Rozmiar pamięci podręcznej LRU dla głów graczy (min. 16)
+  head-cache-size: 128
   # Maksymalna liczba graczy wymienionych w polu listy graczy (pozostali jako "+N więcej")
   max-listed-players: 30
   # Kolory embeda w formacie hex (#RRGGBB)

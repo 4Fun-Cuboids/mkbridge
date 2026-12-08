@@ -50,6 +50,7 @@ tasks.withType<ProcessResources>().configureEach {
 
 tasks.test {
     useJUnitPlatform()
+    systemProperty("java.awt.headless", "true")
 }
 
 val devSourceSet = sourceSets.create("dev")

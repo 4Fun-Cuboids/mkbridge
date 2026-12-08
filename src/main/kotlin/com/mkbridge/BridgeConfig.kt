@@ -5,9 +5,12 @@ import java.awt.Color
 
 internal const val TOKEN_PLACEHOLDER = "PUT_BOT_TOKEN_HERE"
 internal const val DEFAULT_SERVER_NAME = "Serwer Minecraft"
-internal const val DEFAULT_REFRESH_SECONDS = 60
-internal const val MIN_REFRESH_SECONDS = 15
+internal const val DEFAULT_REFRESH_SECONDS = 3
+internal const val MIN_REFRESH_SECONDS = 3
 internal const val MAX_REFRESH_SECONDS = 86_400
+internal const val DEFAULT_HEAD_CACHE_SIZE = 128
+internal const val MIN_HEAD_CACHE_SIZE = 16
+internal const val MAX_HEAD_CACHE_SIZE = 1024
 internal const val DEFAULT_MAX_LISTED_PLAYERS = 30
 internal const val MAX_LISTED_PLAYERS_LIMIT = 500
 internal val DEFAULT_ONLINE_COLOR = Color(0x22, 0xC5, 0x5E)
@@ -24,6 +27,7 @@ data class BridgeSettings(
     val offlineColor: Color,
     val updateBotPresence: Boolean,
     val worldName: String? = null,
+    val headCacheSize: Int = DEFAULT_HEAD_CACHE_SIZE,
 ) {
     val hasConfiguredToken: Boolean
         get() = botToken.isNotBlank() && botToken != TOKEN_PLACEHOLDER
@@ -70,6 +74,11 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
         ?: DEFAULT_REFRESH_SECONDS
     val refreshSeconds = rawRefresh.coerceIn(MIN_REFRESH_SECONDS, MAX_REFRESH_SECONDS)
 
+    val rawHeadCacheSize = (config.get("status.head-cache-size") as? Number)?.toInt()
+        ?: config.getString("status.head-cache-size")?.trim()?.toIntOrNull()
+        ?: DEFAULT_HEAD_CACHE_SIZE
+    val headCacheSize = rawHeadCacheSize.coerceIn(MIN_HEAD_CACHE_SIZE, MAX_HEAD_CACHE_SIZE)
+
     val rawMaxListed = (config.get("status.max-listed-players") as? Number)?.toInt()
         ?: config.getString("status.max-listed-players")?.trim()?.toIntOrNull()
         ?: DEFAULT_MAX_LISTED_PLAYERS
@@ -90,6 +99,7 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
         offlineColor = offlineColor,
         updateBotPresence = updateBotPresence,
         worldName = worldName,
+        headCacheSize = headCacheSize,
     )
 }
 

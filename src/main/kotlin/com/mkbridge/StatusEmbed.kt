@@ -30,6 +30,7 @@ data class ServerSnapshot(
     val updatedAt: Instant = Instant.now(),
     val uptimeSeconds: Long = 0L,
     val worldTime: WorldTimeSnapshot? = null,
+    val players: List<PlayerInfo> = emptyList(),
 )
 
 data class DiscordTexts(
@@ -218,6 +219,7 @@ internal fun buildStatusEmbed(
     snapshot: ServerSnapshot,
     settings: BridgeSettings,
     texts: DiscordTexts,
+    thumbnailUrl: String? = null,
 ): MessageEmbed {
     val descriptionTemplate = if (snapshot.online) texts.embedOnline else texts.embedOffline
     val description = formatDiscordTemplate(
@@ -245,6 +247,11 @@ internal fun buildStatusEmbed(
         .setColor(if (snapshot.online) settings.onlineColor else settings.offlineColor)
         .setTitle(settings.serverName.take(MessageEmbed.TITLE_MAX_LENGTH))
         .setDescription(description)
+        .apply {
+            if (!thumbnailUrl.isNullOrBlank()) {
+                setThumbnail(thumbnailUrl)
+            }
+        }
         .addField(texts.fieldPlayers.ifBlank { "Gracze" }.take(MessageEmbed.TITLE_MAX_LENGTH), playerCountValue, true)
         .addField(texts.fieldVersion.ifBlank { "Wersja" }.take(MessageEmbed.TITLE_MAX_LENGTH), versionValue, true)
         .addField(texts.fieldUptime.ifBlank { "Uptime" }.take(MessageEmbed.TITLE_MAX_LENGTH), uptimeValue, true)

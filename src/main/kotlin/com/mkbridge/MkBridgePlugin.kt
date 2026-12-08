@@ -25,7 +25,7 @@ import java.time.Instant
 import java.util.concurrent.CompletableFuture
 
 private val MINI_MESSAGE: MiniMessage = MiniMessage.miniMessage()
-private const val JOIN_QUIT_DEBOUNCE_TICKS = 40L
+private const val JOIN_QUIT_DEBOUNCE_TICKS = 20L
 private const val TICKS_PER_SECOND = 20L
 
 internal fun formatServerVersion(
@@ -234,7 +234,19 @@ class MkBridgePlugin : JavaPlugin(), Listener {
     }
 
     private fun captureSnapshot(online: Boolean = true): ServerSnapshot {
-        val players = if (online) server.onlinePlayers.map { it.name } else emptyList()
+        val playerInfos = if (online) {
+            server.onlinePlayers
+                .map { player ->
+                    PlayerInfo(
+                        uuid = player.uniqueId,
+                        name = player.name,
+                        skinUrl = player.playerProfile.textures.skin?.toString(),
+                    )
+                }
+                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        } else {
+            emptyList()
+        }
         val uptimeSeconds = if (online) ManagementFactory.getRuntimeMXBean().uptime / 1_000L else 0L
         val worldTime = resolveStatusWorld()?.let { world ->
             WorldTimeSnapshot(
@@ -247,13 +259,14 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         }
         return ServerSnapshot(
             online = online,
-            onlineCount = players.size,
+            onlineCount = playerInfos.size,
             maxPlayers = server.maxPlayers,
             serverVersion = formatServerVersion(server.name, server.minecraftVersion, server.version),
-            playerNames = players,
+            playerNames = playerInfos.map { it.name },
             updatedAt = Instant.now(),
             uptimeSeconds = uptimeSeconds,
             worldTime = worldTime,
+            players = playerInfos,
         )
     }
 

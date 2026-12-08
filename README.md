@@ -2,12 +2,12 @@
 
 > **Vibe warning:** This plugin was vibe-coded. I have not reviewed the code and take no responsibility for any bugs, data loss, or issues caused by running it. Use at your own risk.
 
-PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automatically updates a live server status embed (player count, server version, server uptime, in-game time and day, world age, and online player list) in a chosen Discord channel.
+PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automatically updates a live server status embed (player count, server version, server uptime, in-game time and day, world age, online player list, and an online player head grid thumbnail) in a chosen Discord channel.
 
 ## Discord Setup
 
 1. Create an application and bot in the [Discord Developer Portal](https://discord.com/developers/applications) and copy the bot token (no privileged intents required).
-2. Invite the bot to your Discord server with the `bot` and `applications.commands` scopes and permissions to **View Channels**, **Send Messages**, and **Embed Links**.
+2. Invite the bot to your Discord server with the `bot` and `applications.commands` scopes and permissions to **View Channels**, **Send Messages**, **Embed Links**, and **Attach Files** (for the player head grid thumbnail).
 3. Put the bot token in `plugins/MkBridge/config.yml` under `discord.token` (optionally set `discord.guild-id` for instant slash command registration) and run `/mkbridge reload`.
 4. In Discord, run `/mkbridge status setup` in the target channel (or pass the `channel` option).
 
@@ -28,7 +28,7 @@ PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automaticall
 
 ## Configuration
 
-- `plugins/MkBridge/config.yml` — bot token, optional `guild-id`, target `status.channel-id`, `status.world` (default Overworld), `server-name`, refresh interval (`min 15s`), max listed players, embed colors, and bot presence toggle.
+- `plugins/MkBridge/config.yml` — bot token, optional `guild-id`, target `status.channel-id`, `status.world` (default Overworld), `server-name`, refresh interval (default `3s`, min `3s`), `status.head-cache-size` (LRU head cache, default `128`), max listed players, embed colors, and bot presence toggle.
 - `plugins/MkBridge/messages.yml` — MiniMessage in-game messages and Discord embed/command texts (Polish by default).
 - `plugins/MkBridge/data.yml` — persisted Discord message ID for the status embed.
 

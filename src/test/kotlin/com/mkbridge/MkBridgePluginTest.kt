@@ -14,7 +14,12 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.awt.Color
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
+import java.time.Duration
 import java.time.Instant
+import java.util.UUID
+import javax.imageio.ImageIO
 
 class MkBridgePluginTest {
 
@@ -29,7 +34,8 @@ class MkBridgePluginTest {
         assertNull(defaults.statusChannelId)
         assertNull(defaults.worldName)
         assertEquals("Serwer Minecraft", defaults.serverName)
-        assertEquals(60, defaults.refreshSeconds)
+        assertEquals(3, defaults.refreshSeconds)
+        assertEquals(128, defaults.headCacheSize)
         assertEquals(30, defaults.maxListedPlayers)
         assertEquals(Color(0x22, 0xC5, 0x5E), defaults.onlineColor)
         assertEquals(Color(0xEF, 0x44, 0x44), defaults.offlineColor)
@@ -38,7 +44,8 @@ class MkBridgePluginTest {
         val empty = loadBridgeSettings(YamlConfiguration())
         assertFalse(empty.hasConfiguredToken)
         assertNull(empty.worldName)
-        assertEquals(60, empty.refreshSeconds)
+        assertEquals(3, empty.refreshSeconds)
+        assertEquals(128, empty.headCacheSize)
         assertEquals(30, empty.maxListedPlayers)
 
         val customYaml = YamlConfiguration().apply {
@@ -47,7 +54,8 @@ class MkBridgePluginTest {
             set("status.channel-id", 987654321098765432L)
             set("status.world", "  world_nether  ")
             set("status.server-name", "  4Fun Survival  ")
-            set("status.refresh-seconds", 5)
+            set("status.refresh-seconds", 1)
+            set("status.head-cache-size", 4)
             set("status.max-listed-players", 999)
             set("status.colors.online", "#10b981")
             set("status.colors.offline", "not-a-color")
@@ -61,10 +69,14 @@ class MkBridgePluginTest {
         assertEquals("world_nether", custom.worldName)
         assertEquals("4Fun Survival", custom.serverName)
         assertEquals(MIN_REFRESH_SECONDS, custom.refreshSeconds)
+        assertEquals(MIN_HEAD_CACHE_SIZE, custom.headCacheSize)
         assertEquals(MAX_LISTED_PLAYERS_LIMIT, custom.maxListedPlayers)
         assertEquals(Color(0x10, 0xB9, 0x81), custom.onlineColor)
         assertEquals(DEFAULT_OFFLINE_COLOR, custom.offlineColor)
         assertFalse(custom.updateBotPresence)
+
+        val maxCacheYaml = YamlConfiguration().apply { set("status.head-cache-size", 9999) }
+        assertEquals(MAX_HEAD_CACHE_SIZE, loadBridgeSettings(maxCacheYaml).headCacheSize)
 
         assertNull(parseSnowflake(""))
         assertNull(parseSnowflake("abc"))
@@ -287,6 +299,182 @@ class MkBridgePluginTest {
         val oversizedEmbed = buildStatusEmbed(oversizedSnapshot, oversizedSettings, texts)
         assertEquals(MessageEmbed.TITLE_MAX_LENGTH, oversizedEmbed.title?.length)
         assertEquals(MessageEmbed.VALUE_MAX_LENGTH, oversizedEmbed.fields[1].value?.length)
+
+        assertNull(onlineEmbed.thumbnail)
+        val withThumbnail = buildStatusEmbed(onlineSnapshot, settings, texts, thumbnailUrl = "attachment://heads-test.png")
+        assertEquals("attachment://heads-test.png", withThumbnail.thumbnail?.url)
+    }
+
+    @Test
+    fun lruHeadCacheEvictsLeastRecentlyUsedAndCachesHits() {
+        val fetches = ArrayList<String>()
+        val cache = PlayerHeadCache(maxEntries = 2) { player ->
+            fetches.add(player.name)
+            BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB).apply {
+                setRGB(0, 0, player.name.hashCode() or 0xFF000000.toInt())
+            }
+        }
+
+        val alice = PlayerInfo(UUID.nameUUIDFromBytes("Alice".toByteArray()), "Alice", "https://textures.example/alice.png")
+        val bob = PlayerInfo(UUID.nameUUIDFromBytes("Bob".toByteArray()), "Bob", "https://textures.example/bob.png")
+        val charlie = PlayerInfo(UUID.nameUUIDFromBytes("Charlie".toByteArray()), "Charlie", "https://textures.example/charlie.png")
+
+        val a1 = cache.getOrFetch(alice)
+        val b1 = cache.getOrFetch(bob)
+        assertFalse(a1.isFallback)
+        assertFalse(b1.isFallback)
+        assertEquals(2, cache.size())
+        assertEquals(listOf("Alice", "Bob"), fetches)
+
+        // Touch Alice so Bob becomes least recently used.
+        val a2 = cache.getOrFetch(alice)
+        assertFalse(a2.isFallback)
+        assertEquals(listOf("Alice", "Bob"), fetches)
+
+        // Adding Charlie should evict Bob, keeping Alice cached.
+        cache.getOrFetch(charlie)
+        assertEquals(2, cache.size())
+        assertEquals(listOf("Alice", "Bob", "Charlie"), fetches)
+
+        cache.getOrFetch(alice)
+        assertEquals(listOf("Alice", "Bob", "Charlie"), fetches)
+
+        // Fetching Bob again triggers a fresh fetch and evicts Charlie.
+        cache.getOrFetch(bob)
+        assertEquals(listOf("Alice", "Bob", "Charlie", "Bob"), fetches)
+    }
+
+    @Test
+    fun lruHeadCacheUsesFallbackAndRespectsFailureCooldown() {
+        var now = Instant.ofEpochSecond(1_000L)
+        var shouldFail = true
+        var fetchCalls = 0
+        val cache = PlayerHeadCache(
+            maxEntries = 8,
+            failureCooldown = Duration.ofSeconds(60),
+            clock = { now },
+        ) {
+            fetchCalls++
+            if (shouldFail) null else BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB)
+        }
+
+        val player = PlayerInfo(UUID.randomUUID(), "Maciek", null)
+
+        val first = cache.getOrFetch(player)
+        assertTrue(first.isFallback)
+        assertEquals(8, first.image.width)
+        assertEquals(8, first.image.height)
+        assertEquals(1, fetchCalls)
+        assertEquals(0, cache.size())
+
+        // Still inside 60s cooldown: returns fallback without calling fetcher again.
+        now = now.plusSeconds(30)
+        val second = cache.getOrFetch(player)
+        assertTrue(second.isFallback)
+        assertEquals(1, fetchCalls)
+
+        // After cooldown expires and fetcher succeeds, real head is cached.
+        now = now.plusSeconds(31)
+        shouldFail = false
+        val third = cache.getOrFetch(player)
+        assertFalse(third.isFallback)
+        assertEquals(2, fetchCalls)
+        assertEquals(1, cache.size())
+
+        // Subsequent lookup hits LRU cache without calling fetcher.
+        val fourth = cache.getOrFetch(player)
+        assertFalse(fourth.isFallback)
+        assertEquals(2, fetchCalls)
+    }
+
+    @Test
+    fun skinCroppingCombinesBaseFaceAndHatOverlay() {
+        val skin = BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB)
+        val faceColor = Color(0xD9, 0xA0, 0x66).rgb
+        val hatColor = Color(0x25, 0x63, 0xEB).rgb
+
+        for (y in 8 until 16) {
+            for (x in 8 until 16) {
+                skin.setRGB(x, y, faceColor)
+            }
+        }
+        // Paint opaque blue hat over the top row (y = 8..9) of the hat overlay at (40, 8).
+        for (y in 8 until 10) {
+            for (x in 40 until 48) {
+                skin.setRGB(x, y, hatColor)
+            }
+        }
+
+        val head = extractHeadFromSkin(skin)
+        assertEquals(8, head.width)
+        assertEquals(8, head.height)
+        assertEquals(hatColor, head.getRGB(3, 0))
+        assertEquals(hatColor, head.getRGB(7, 1))
+        assertEquals(faceColor, head.getRGB(3, 4))
+        assertEquals(faceColor, head.getRGB(7, 7))
+    }
+
+    @Test
+    fun headGridRendersExactSquareDimensionsForAllGridSizesAndOverflow() {
+        assertEquals(1, gridSideForCount(1))
+        assertEquals(2, gridSideForCount(2))
+        assertEquals(2, gridSideForCount(4))
+        assertEquals(3, gridSideForCount(5))
+        assertEquals(3, gridSideForCount(9))
+        assertEquals(4, gridSideForCount(10))
+        assertEquals(4, gridSideForCount(20))
+
+        val cache = PlayerHeadCache(maxEntries = 64) { player ->
+            val color = Color.getHSBColor((player.name.hashCode() and 0xFF) / 255f, 0.8f, 0.85f)
+            BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB).apply {
+                for (y in 0 until 8) {
+                    for (x in 0 until 8) {
+                        setRGB(x, y, color.rgb)
+                    }
+                }
+            }
+        }
+
+        fun decode(players: List<PlayerInfo>): BufferedImage {
+            val rendered = renderHeadGrid(players, cache)
+            assertFalse(rendered.usedFallback)
+            return ImageIO.read(ByteArrayInputStream(rendered.pngBytes)).also { img ->
+                assertEquals(GRID_CANVAS_SIZE, img.width)
+                assertEquals(GRID_CANVAS_SIZE, img.height)
+            }
+        }
+
+        fun makePlayers(count: Int): List<PlayerInfo> = (1..count).map { idx ->
+            PlayerInfo(UUID.nameUUIDFromBytes("Player$idx".toByteArray()), "Player$idx", "https://textures.example/$idx.png")
+        }
+
+        val img1 = decode(makePlayers(1))
+        assertTrue((img1.getRGB(128, 128) ushr 24) == 255)
+
+        val img2 = decode(makePlayers(2))
+        assertTrue((img2.getRGB(60, 60) ushr 24) == 255) // slot 0
+        assertTrue((img2.getRGB(180, 60) ushr 24) == 255) // slot 1
+        assertEquals(0, img2.getRGB(128, 60) ushr 24) // center vertical gap
+        assertEquals(0, img2.getRGB(60, 180) ushr 24) // empty bottom row
+
+        val img4 = decode(makePlayers(4))
+        assertTrue((img4.getRGB(180, 180) ushr 24) == 255)
+
+        val img9 = decode(makePlayers(9))
+        assertTrue((img9.getRGB(216, 216) ushr 24) == 255)
+        assertEquals(0, img9.getRGB(82, 40) ushr 24) // 8px gap between 80px cells
+
+        val img16 = decode(makePlayers(16))
+        assertTrue((img16.getRGB(220, 220) ushr 24) == 255)
+
+        val players20 = makePlayers(20)
+        val img20 = decode(players20)
+        // Bottom-right slot (x = 196..251, y = 196..251) contains the dark overflow badge.
+        assertEquals(Color(0x2B, 0x2D, 0x31).rgb, img20.getRGB(200, 200))
+
+        // gridCacheKey captures both player identity and overflow count changes.
+        assertEquals(gridCacheKey(players20), gridCacheKey(players20.toList()))
+        assertTrue(gridCacheKey(players20) != gridCacheKey(makePlayers(21)))
     }
 
     @Test
