@@ -2,7 +2,7 @@
 
 > **Vibe warning:** This plugin was vibe-coded. I have not reviewed the code and take no responsibility for any bugs, data loss, or issues caused by running it. Use at your own risk.
 
-PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automatically updates a live server status embed (player count, server version, and online player list) in a chosen Discord channel.
+PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automatically updates a live server status embed (player count, server version, server uptime, in-game time and day, world age, and online player list) in a chosen Discord channel.
 
 ## Discord Setup
 
@@ -28,7 +28,7 @@ PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automaticall
 
 ## Configuration
 
-- `plugins/MkBridge/config.yml` — bot token, optional `guild-id`, target `status.channel-id`, `server-name`, refresh interval (`min 15s`), max listed players, embed colors, and bot presence toggle.
+- `plugins/MkBridge/config.yml` — bot token, optional `guild-id`, target `status.channel-id`, `status.world` (default Overworld), `server-name`, refresh interval (`min 15s`), max listed players, embed colors, and bot presence toggle.
 - `plugins/MkBridge/messages.yml` — MiniMessage in-game messages and Discord embed/command texts (Polish by default).
 - `plugins/MkBridge/data.yml` — persisted Discord message ID for the status embed.
 

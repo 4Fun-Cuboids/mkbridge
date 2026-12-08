@@ -8,6 +8,7 @@ import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import org.bukkit.Bukkit
+import org.bukkit.World
 import org.bukkit.command.CommandSender
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.event.EventHandler
@@ -19,6 +20,7 @@ import org.bukkit.plugin.java.JavaPlugin
 import org.bukkit.scheduler.BukkitTask
 import java.io.File
 import java.io.IOException
+import java.lang.management.ManagementFactory
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
 
@@ -222,8 +224,27 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         return future
     }
 
+    private fun resolveStatusWorld(): World? {
+        val configured = settings.worldName
+        if (configured != null) {
+            server.getWorld(configured)?.let { return it }
+        }
+        return server.worlds.firstOrNull { it.environment == World.Environment.NORMAL }
+            ?: server.worlds.firstOrNull()
+    }
+
     private fun captureSnapshot(online: Boolean = true): ServerSnapshot {
         val players = if (online) server.onlinePlayers.map { it.name } else emptyList()
+        val uptimeSeconds = if (online) ManagementFactory.getRuntimeMXBean().uptime / 1_000L else 0L
+        val worldTime = resolveStatusWorld()?.let { world ->
+            WorldTimeSnapshot(
+                timeOfDay = world.time,
+                fullTime = world.fullTime,
+                gameTime = world.gameTime,
+                raining = world.hasStorm(),
+                thundering = world.isThundering,
+            )
+        }
         return ServerSnapshot(
             online = online,
             onlineCount = players.size,
@@ -231,6 +252,8 @@ class MkBridgePlugin : JavaPlugin(), Listener {
             serverVersion = formatServerVersion(server.name, server.minecraftVersion, server.version),
             playerNames = players,
             updatedAt = Instant.now(),
+            uptimeSeconds = uptimeSeconds,
+            worldTime = worldTime,
         )
     }
 

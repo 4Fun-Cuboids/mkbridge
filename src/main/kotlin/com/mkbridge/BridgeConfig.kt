@@ -23,6 +23,7 @@ data class BridgeSettings(
     val onlineColor: Color,
     val offlineColor: Color,
     val updateBotPresence: Boolean,
+    val worldName: String? = null,
 ) {
     val hasConfiguredToken: Boolean
         get() = botToken.isNotBlank() && botToken != TOKEN_PLACEHOLDER
@@ -62,6 +63,7 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
         ?.trim()
         ?.takeIf { it.isNotEmpty() }
         ?: DEFAULT_SERVER_NAME
+    val worldName = config.getString("status.world")?.trim()?.takeIf { it.isNotEmpty() }
 
     val rawRefresh = (config.get("status.refresh-seconds") as? Number)?.toInt()
         ?: config.getString("status.refresh-seconds")?.trim()?.toIntOrNull()
@@ -87,6 +89,7 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
         onlineColor = onlineColor,
         offlineColor = offlineColor,
         updateBotPresence = updateBotPresence,
+        worldName = worldName,
     )
 }
 

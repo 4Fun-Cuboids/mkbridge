@@ -9,6 +9,8 @@ discord:
 # Kanał możesz ustawić tutaj lub na Discordzie komendą /mkbridge status setup.
 status:
   channel-id: ""
+  # Nazwa świata do odczytu czasu i wieku świata (puste = główny świat Overworld)
+  world: ""
   # Nazwa serwera wyświetlana w tytule embeda
   server-name: "Serwer Minecraft"
   # Częstotliwość okresowego odświeżania embeda w sekundach (min. 15)

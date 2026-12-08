@@ -7,6 +7,17 @@ import java.time.Instant
 
 private val DISCORD_PLACEHOLDER_REGEX = Regex("<([a-z0-9_]+)>")
 private const val MAX_PRESENCE_LENGTH = 128
+private const val TICKS_PER_DAY = 24_000L
+private const val TICKS_PER_SECOND_WORLD = 20L
+private const val NIGHT_START_TICK = 13_000L
+
+data class WorldTimeSnapshot(
+    val timeOfDay: Long,
+    val fullTime: Long,
+    val gameTime: Long,
+    val raining: Boolean = false,
+    val thundering: Boolean = false,
+)
 
 data class ServerSnapshot(
     val online: Boolean,
@@ -15,6 +26,8 @@ data class ServerSnapshot(
     val serverVersion: String,
     val playerNames: List<String>,
     val updatedAt: Instant = Instant.now(),
+    val uptimeSeconds: Long = 0L,
+    val worldTime: WorldTimeSnapshot? = null,
 )
 
 data class DiscordTexts(
@@ -22,7 +35,12 @@ data class DiscordTexts(
     val embedOffline: String,
     val fieldPlayers: String,
     val fieldVersion: String,
+    val fieldUptime: String,
+    val fieldGameTime: String,
+    val fieldWorldAge: String,
     val fieldPlayerList: String,
+    val gameTimeFormat: String,
+    val valueUnavailable: String,
     val playersEmpty: String,
     val playersOffline: String,
     val playersMore: String,
@@ -43,7 +61,12 @@ data class DiscordTexts(
             embedOffline = yaml.getString("discord-embed-offline") ?: "🔴 **Offline** · Zaktualowano <timestamp>",
             fieldPlayers = yaml.getString("discord-field-players") ?: "Gracze",
             fieldVersion = yaml.getString("discord-field-version") ?: "Wersja",
+            fieldUptime = yaml.getString("discord-field-uptime") ?: "Uptime",
+            fieldGameTime = yaml.getString("discord-field-game-time") ?: "Czas w grze",
+            fieldWorldAge = yaml.getString("discord-field-world-age") ?: "Wiek świata",
             fieldPlayerList = yaml.getString("discord-field-player-list") ?: "Lista graczy",
+            gameTimeFormat = yaml.getString("discord-game-time-format") ?: "<icon> <time> · Dzień <day>",
+            valueUnavailable = yaml.getString("discord-value-unavailable") ?: "—",
             playersEmpty = yaml.getString("discord-players-empty") ?: "*Brak graczy online*",
             playersOffline = yaml.getString("discord-players-offline") ?: "*Serwer jest wyłączony*",
             playersMore = yaml.getString("discord-players-more") ?: "… (+<count> więcej)",
@@ -79,6 +102,48 @@ internal fun formatDiscordTemplate(template: String, vararg placeholders: Pair<S
 }
 
 internal fun formatRelativeTimestamp(instant: Instant): String = "<t:${instant.epochSecond}:R>"
+
+internal fun formatDuration(totalSeconds: Long): String {
+    val clamped = totalSeconds.coerceAtLeast(0L)
+    if (clamped < 60L) return "${clamped}s"
+
+    val days = clamped / 86_400L
+    val hours = (clamped % 86_400L) / 3_600L
+    val minutes = (clamped % 3_600L) / 60L
+
+    return buildList(3) {
+        if (days > 0L) add("${days}d")
+        if (hours > 0L) add("${hours}h")
+        if (minutes > 0L) add("${minutes}m")
+    }.joinToString(" ")
+}
+
+internal fun formatMinecraftClock(timeOfDay: Long): String {
+    val normalized = Math.floorMod(timeOfDay, TICKS_PER_DAY)
+    val totalMinutes = ((normalized + 6_000L) % TICKS_PER_DAY) * 60L / 1_000L
+    return "%02d:%02d".format(totalMinutes / 60L, totalMinutes % 60L)
+}
+
+internal fun minecraftDayNumber(fullTime: Long): Long =
+    (fullTime.coerceAtLeast(0L) / TICKS_PER_DAY) + 1L
+
+internal fun worldTimeIcon(timeOfDay: Long, raining: Boolean, thundering: Boolean): String = when {
+    thundering -> "⛈️"
+    raining -> "🌧️"
+    Math.floorMod(timeOfDay, TICKS_PER_DAY) < NIGHT_START_TICK -> "☀️"
+    else -> "🌙"
+}
+
+internal fun formatGameTime(worldTime: WorldTimeSnapshot, template: String): String =
+    formatDiscordTemplate(
+        template,
+        "icon" to worldTimeIcon(worldTime.timeOfDay, worldTime.raining, worldTime.thundering),
+        "time" to formatMinecraftClock(worldTime.timeOfDay),
+        "day" to minecraftDayNumber(worldTime.fullTime).toString(),
+    )
+
+internal fun formatWorldAge(worldTime: WorldTimeSnapshot): String =
+    formatDuration(worldTime.gameTime.coerceAtLeast(0L) / TICKS_PER_SECOND_WORLD)
 
 internal fun sanitizePlayerName(name: String): String {
     val cleaned = buildString(name.length) {
@@ -148,8 +213,16 @@ internal fun buildStatusEmbed(
         "timestamp" to formatRelativeTimestamp(snapshot.updatedAt),
     ).take(MessageEmbed.DESCRIPTION_MAX_LENGTH)
 
+    val unavailable = texts.valueUnavailable.ifBlank { "—" }.take(MessageEmbed.VALUE_MAX_LENGTH)
     val playerCountValue = "${if (snapshot.online) snapshot.onlineCount else 0}/${snapshot.maxPlayers}"
-    val versionValue = snapshot.serverVersion.ifBlank { "—" }.take(MessageEmbed.VALUE_MAX_LENGTH)
+    val versionValue = snapshot.serverVersion.ifBlank { unavailable }.take(MessageEmbed.VALUE_MAX_LENGTH)
+    val uptimeValue = if (snapshot.online) formatDuration(snapshot.uptimeSeconds) else unavailable
+    val gameTimeValue = snapshot.worldTime
+        ?.let { formatGameTime(it, texts.gameTimeFormat) }
+        ?.ifBlank { unavailable }
+        ?.take(MessageEmbed.VALUE_MAX_LENGTH)
+        ?: unavailable
+    val worldAgeValue = snapshot.worldTime?.let(::formatWorldAge) ?: unavailable
     val playerListValue = if (snapshot.online) {
         formatPlayerList(snapshot.playerNames, settings.maxListedPlayers, texts.playersEmpty, texts.playersMore)
     } else {
@@ -162,6 +235,9 @@ internal fun buildStatusEmbed(
         .setDescription(description)
         .addField(texts.fieldPlayers.ifBlank { "Gracze" }.take(MessageEmbed.TITLE_MAX_LENGTH), playerCountValue, true)
         .addField(texts.fieldVersion.ifBlank { "Wersja" }.take(MessageEmbed.TITLE_MAX_LENGTH), versionValue, true)
+        .addField(texts.fieldUptime.ifBlank { "Uptime" }.take(MessageEmbed.TITLE_MAX_LENGTH), uptimeValue, true)
+        .addField(texts.fieldGameTime.ifBlank { "Czas w grze" }.take(MessageEmbed.TITLE_MAX_LENGTH), gameTimeValue, true)
+        .addField(texts.fieldWorldAge.ifBlank { "Wiek świata" }.take(MessageEmbed.TITLE_MAX_LENGTH), worldAgeValue, true)
         .addField(
             texts.fieldPlayerList.ifBlank { "Lista graczy" }.take(MessageEmbed.TITLE_MAX_LENGTH),
             playerListValue,

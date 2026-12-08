@@ -27,6 +27,7 @@ class MkBridgePluginTest {
         assertFalse(defaults.hasConfiguredToken)
         assertNull(defaults.guildId)
         assertNull(defaults.statusChannelId)
+        assertNull(defaults.worldName)
         assertEquals("Serwer Minecraft", defaults.serverName)
         assertEquals(60, defaults.refreshSeconds)
         assertEquals(30, defaults.maxListedPlayers)
@@ -36,6 +37,7 @@ class MkBridgePluginTest {
 
         val empty = loadBridgeSettings(YamlConfiguration())
         assertFalse(empty.hasConfiguredToken)
+        assertNull(empty.worldName)
         assertEquals(60, empty.refreshSeconds)
         assertEquals(30, empty.maxListedPlayers)
 
@@ -43,6 +45,7 @@ class MkBridgePluginTest {
             set("discord.token", "  my-secret-token  ")
             set("discord.guild-id", "123456789012345678")
             set("status.channel-id", 987654321098765432L)
+            set("status.world", "  world_nether  ")
             set("status.server-name", "  4Fun Survival  ")
             set("status.refresh-seconds", 5)
             set("status.max-listed-players", 999)
@@ -55,6 +58,7 @@ class MkBridgePluginTest {
         assertEquals("my-secret-token", custom.botToken)
         assertEquals(123456789012345678L, custom.guildId)
         assertEquals(987654321098765432L, custom.statusChannelId)
+        assertEquals("world_nether", custom.worldName)
         assertEquals("4Fun Survival", custom.serverName)
         assertEquals(MIN_REFRESH_SECONDS, custom.refreshSeconds)
         assertEquals(MAX_LISTED_PLAYERS_LIMIT, custom.maxListedPlayers)
@@ -132,6 +136,52 @@ class MkBridgePluginTest {
     }
 
     @Test
+    fun durationFormatsSecondsMinutesHoursAndDays() {
+        assertEquals("0s", formatDuration(0L))
+        assertEquals("0s", formatDuration(-5L))
+        assertEquals("45s", formatDuration(45L))
+        assertEquals("1m", formatDuration(60L))
+        assertEquals("1m", formatDuration(119L))
+        assertEquals("1h", formatDuration(3_600L))
+        assertEquals("1h 1m", formatDuration(3_665L))
+        assertEquals("1d", formatDuration(86_400L))
+        assertEquals("1d 1h 1m", formatDuration(90_060L))
+        assertEquals("2d 5m", formatDuration(173_100L))
+    }
+
+    @Test
+    fun worldTimeFormatsClockDayIconsAndWorldAge() {
+        assertEquals("06:00", formatMinecraftClock(0L))
+        assertEquals("12:00", formatMinecraftClock(6_000L))
+        assertEquals("18:00", formatMinecraftClock(12_000L))
+        assertEquals("19:00", formatMinecraftClock(13_000L))
+        assertEquals("00:00", formatMinecraftClock(18_000L))
+        assertEquals("05:59", formatMinecraftClock(23_999L))
+        assertEquals("12:00", formatMinecraftClock(30_000L))
+        assertEquals("00:00", formatMinecraftClock(-6_000L))
+
+        assertEquals("☀️", worldTimeIcon(0L, raining = false, thundering = false))
+        assertEquals("☀️", worldTimeIcon(12_999L, raining = false, thundering = false))
+        assertEquals("🌙", worldTimeIcon(13_000L, raining = false, thundering = false))
+        assertEquals("🌧️", worldTimeIcon(6_000L, raining = true, thundering = false))
+        assertEquals("⛈️", worldTimeIcon(6_000L, raining = true, thundering = true))
+
+        assertEquals(1L, minecraftDayNumber(0L))
+        assertEquals(1L, minecraftDayNumber(-100L))
+        assertEquals(142L, minecraftDayNumber(24_000L * 141 + 500L))
+
+        val worldTime = WorldTimeSnapshot(
+            timeOfDay = 6_000L,
+            fullTime = 24_000L * 141 + 500L,
+            gameTime = 20L * 90_060L,
+            raining = false,
+            thundering = false,
+        )
+        assertEquals("☀️ 12:00 · Dzień 142", formatGameTime(worldTime, "<icon> <time> · Dzień <day>"))
+        assertEquals("1d 1h 1m", formatWorldAge(worldTime))
+    }
+
+    @Test
     fun statusEmbedBuildsOnlineAndOfflineStatesAndBotPresence() {
         val msgStream = checkNotNull(javaClass.classLoader.getResourceAsStream("messages.yml"))
         val msgYaml = msgStream.bufferedReader(Charsets.UTF_8).use { YamlConfiguration.loadConfiguration(it) }
@@ -150,6 +200,13 @@ class MkBridgePluginTest {
         )
 
         val updatedAt = Instant.ofEpochSecond(1_700_000_000L)
+        val worldTime = WorldTimeSnapshot(
+            timeOfDay = 18_000L,
+            fullTime = 24_000L * 41 + 18_000L,
+            gameTime = 20L * 173_100L,
+            raining = true,
+            thundering = false,
+        )
         val onlineSnapshot = ServerSnapshot(
             online = true,
             onlineCount = 2,
@@ -157,38 +214,59 @@ class MkBridgePluginTest {
             serverVersion = "Paper 26.3",
             playerNames = listOf("Maciek", "Ania"),
             updatedAt = updatedAt,
+            uptimeSeconds = 3_665L,
+            worldTime = worldTime,
         )
         val onlineEmbed = buildStatusEmbed(onlineSnapshot, settings, texts)
         assertEquals("4Fun Survival", onlineEmbed.title)
         assertEquals(Color(0x22, 0xC5, 0x5E), onlineEmbed.color)
         assertEquals("🟢 **Online** · Zaktualowano <t:1700000000:R>", onlineEmbed.description)
         assertEquals(updatedAt, onlineEmbed.timestamp?.toInstant())
-        assertEquals(3, onlineEmbed.fields.size)
+        assertEquals(6, onlineEmbed.fields.size)
         assertEquals("Gracze", onlineEmbed.fields[0].name)
         assertEquals("2/20", onlineEmbed.fields[0].value)
         assertTrue(onlineEmbed.fields[0].isInline)
         assertEquals("Wersja", onlineEmbed.fields[1].name)
         assertEquals("Paper 26.3", onlineEmbed.fields[1].value)
         assertTrue(onlineEmbed.fields[1].isInline)
-        assertEquals("Lista graczy", onlineEmbed.fields[2].name)
-        assertEquals("`Ania`, `Maciek`", onlineEmbed.fields[2].value)
-        assertFalse(onlineEmbed.fields[2].isInline)
+        assertEquals("Uptime", onlineEmbed.fields[2].name)
+        assertEquals("1h 1m", onlineEmbed.fields[2].value)
+        assertTrue(onlineEmbed.fields[2].isInline)
+        assertEquals("Czas w grze", onlineEmbed.fields[3].name)
+        assertEquals("🌧️ 00:00 · Dzień 42", onlineEmbed.fields[3].value)
+        assertTrue(onlineEmbed.fields[3].isInline)
+        assertEquals("Wiek świata", onlineEmbed.fields[4].name)
+        assertEquals("2d 5m", onlineEmbed.fields[4].value)
+        assertTrue(onlineEmbed.fields[4].isInline)
+        assertEquals("Lista graczy", onlineEmbed.fields[5].name)
+        assertEquals("`Ania`, `Maciek`", onlineEmbed.fields[5].value)
+        assertFalse(onlineEmbed.fields[5].isInline)
 
         assertEquals("Gracze: 2/20", formatBotPresence(onlineSnapshot, texts))
 
-        val offlineSnapshot = ServerSnapshot(
+        val offlineWithWorld = ServerSnapshot(
             online = false,
             onlineCount = 5,
             maxPlayers = 20,
             serverVersion = "Paper 26.3",
             playerNames = listOf("Leftover"),
             updatedAt = updatedAt,
+            uptimeSeconds = 3_665L,
+            worldTime = worldTime,
         )
-        val offlineEmbed = buildStatusEmbed(offlineSnapshot, settings, texts)
+        val offlineEmbed = buildStatusEmbed(offlineWithWorld, settings, texts)
         assertEquals(Color(0xEF, 0x44, 0x44), offlineEmbed.color)
         assertEquals("🔴 **Offline** · Zaktualowano <t:1700000000:R>", offlineEmbed.description)
         assertEquals("0/20", offlineEmbed.fields[0].value)
-        assertEquals("*Serwer jest wyłączony*", offlineEmbed.fields[2].value)
+        assertEquals("—", offlineEmbed.fields[2].value)
+        assertEquals("🌧️ 00:00 · Dzień 42", offlineEmbed.fields[3].value)
+        assertEquals("2d 5m", offlineEmbed.fields[4].value)
+        assertEquals("*Serwer jest wyłączony*", offlineEmbed.fields[5].value)
+
+        val offlineNoWorld = offlineWithWorld.copy(worldTime = null)
+        val noWorldEmbed = buildStatusEmbed(offlineNoWorld, settings, texts)
+        assertEquals("—", noWorldEmbed.fields[3].value)
+        assertEquals("—", noWorldEmbed.fields[4].value)
 
         val oversizedSettings = settings.copy(serverName = "S".repeat(300))
         val oversizedSnapshot = onlineSnapshot.copy(serverVersion = "V".repeat(1200))
