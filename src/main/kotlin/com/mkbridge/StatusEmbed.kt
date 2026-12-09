@@ -55,6 +55,10 @@ data class DiscordTexts(
     val cmdRefreshSuccess: String,
     val cmdRefreshNotSet: String,
     val cmdRefreshFailed: String,
+    val cmdChatSetupSuccess: String = "✅ Ustawiono kanał czatu serwera na <#<channel_id>>.",
+    val cmdChatSetupInvalidChannel: String = "❌ Wybrany kanał nie obsługuje wiadomości tekstowych.",
+    val cmdChatRemoveSuccess: String = "✅ Wyłączono przekazywanie czatu na Discord.",
+    val cmdChatRemoveNotSet: String = "ℹ️ Kanał czatu serwera nie jest obecnie ustawiony.",
 ) {
     companion object {
         fun from(yaml: ConfigurationSection): DiscordTexts = DiscordTexts(
@@ -90,6 +94,14 @@ data class DiscordTexts(
                 ?: "ℹ️ Kanał statusu nie jest ustawiony. Użyj najpierw `/mkbridge status setup`.",
             cmdRefreshFailed = yaml.getString("discord-cmd-refresh-failed")
                 ?: "❌ Nie udało się zaktualizować embeda statusu.",
+            cmdChatSetupSuccess = yaml.getString("discord-cmd-chat-setup-success")
+                ?: "✅ Ustawiono kanał czatu serwera na <#<channel_id>>.",
+            cmdChatSetupInvalidChannel = yaml.getString("discord-cmd-chat-setup-invalid-channel")
+                ?: "❌ Wybrany kanał nie obsługuje wiadomości tekstowych.",
+            cmdChatRemoveSuccess = yaml.getString("discord-cmd-chat-remove-success")
+                ?: "✅ Wyłączono przekazywanie czatu na Discord.",
+            cmdChatRemoveNotSet = yaml.getString("discord-cmd-chat-remove-not-set")
+                ?: "ℹ️ Kanał czatu serwera nie jest obecnie ustawiony.",
         )
     }
 }

@@ -33,6 +33,7 @@ class MkBridgePluginTest {
         assertFalse(defaults.hasConfiguredToken)
         assertNull(defaults.guildId)
         assertNull(defaults.statusChannelId)
+        assertNull(defaults.chatChannelId)
         assertNull(defaults.worldName)
         assertEquals("Serwer Minecraft", defaults.serverName)
         assertEquals(3, defaults.refreshSeconds)
@@ -44,6 +45,7 @@ class MkBridgePluginTest {
 
         val empty = loadBridgeSettings(YamlConfiguration())
         assertFalse(empty.hasConfiguredToken)
+        assertNull(empty.chatChannelId)
         assertNull(empty.worldName)
         assertEquals(3, empty.refreshSeconds)
         assertEquals(128, empty.headCacheSize)
@@ -53,6 +55,7 @@ class MkBridgePluginTest {
             set("discord.token", "  my-secret-token  ")
             set("discord.guild-id", "123456789012345678")
             set("status.channel-id", 987654321098765432L)
+            set("chat.channel-id", "222333444555666777")
             set("status.world", "  world_nether  ")
             set("status.server-name", "  4Fun Survival  ")
             set("status.refresh-seconds", 1)
@@ -67,6 +70,7 @@ class MkBridgePluginTest {
         assertEquals("my-secret-token", custom.botToken)
         assertEquals(123456789012345678L, custom.guildId)
         assertEquals(987654321098765432L, custom.statusChannelId)
+        assertEquals(222333444555666777L, custom.chatChannelId)
         assertEquals("world_nether", custom.worldName)
         assertEquals("4Fun Survival", custom.serverName)
         assertEquals(MIN_REFRESH_SECONDS, custom.refreshSeconds)
@@ -598,7 +602,7 @@ class MkBridgePluginTest {
         }
 
         val playerLines = buildHelpLines(yaml, "1.0.0", isAdmin = false)
-        assertEquals(3, playerLines.size)
+        assertEquals(4, playerLines.size)
         assertEquals("Bridge | MkBridge v1.0.0", plain.serialize(playerLines[0]))
         assertTrue(hasDarkGrayStrikethrough(playerLines[1]))
         val discordSetupPlain = plain.serialize(playerLines[2])
@@ -607,17 +611,20 @@ class MkBridgePluginTest {
         assertTrue(discordSetupPlain.contains("wpisz na Discordzie"))
         assertNull(firstClickEvent(playerLines[2]))
         assertTrue(collectHovers(playerLines[2]).isNotEmpty())
+        val discordChatSetupPlain = plain.serialize(playerLines[3])
+        assertTrue(discordChatSetupPlain.contains("/mkbridge chat setup"))
+        assertNull(firstClickEvent(playerLines[3]))
         assertFalse(playerLines.any { plain.serialize(it).contains("🔒") })
 
         val adminLines = buildHelpLines(yaml, "1.0.0", isAdmin = true)
-        assertEquals(6, adminLines.size)
-        for (idx in 3..5) {
+        assertEquals(7, adminLines.size)
+        for (idx in 4..6) {
             assertTrue(plain.serialize(adminLines[idx]).contains("🔒"))
             assertNotNull(firstClickEvent(adminLines[idx]))
             assertTrue(collectHovers(adminLines[idx]).joinToString("\n").contains("mkbridge.admin"))
         }
 
-        val statusClick = firstClickEvent(adminLines[3])
+        val statusClick = firstClickEvent(adminLines[4])
         assertEquals(ClickEvent.Action.RUN_COMMAND, statusClick?.action())
         assertEquals("/mkbridge status", (statusClick?.payload() as? ClickEvent.Payload.Text)?.value())
 
@@ -639,4 +646,92 @@ class MkBridgePluginTest {
         val fallbackLines = buildHelpLines(userYaml, "1.0.0", isAdmin = false)
         assertEquals("Bridge | MkBridge v1.0.0", plain.serialize(fallbackLines[0]))
     }
+
+    @Test
+    fun dChatBusDiscoveryAndChatLineSanitizationWorkCorrectly() {
+        assertNull(formatDiscordChatLine(emptyMap<String, Any?>()))
+        assertNull(formatDiscordChatLine(mapOf("plainLine" to "   \n  \u0000 ")))
+        assertEquals(
+            "[Alice]  hej @everyone",
+            formatDiscordChatLine(mapOf("plainLine" to "[Alice]  hej\u0000 @everyone   ")),
+        )
+        assertEquals(
+            "VIP Admin napisał(a):\nLinia 1\nLinia 2",
+            formatDiscordChatLine(mapOf("plainLine" to "VIP Admin napisał(a):\r\nLinia 1\nLinia 2\n")),
+        )
+        val overlong = "a".repeat(2500)
+        val clamped = formatDiscordChatLine(mapOf("plainLine" to overlong))!!
+        assertEquals(2000, clamped.length)
+        assertTrue(clamped.endsWith("…"))
+
+        val otherPlugin = fakePlugin("OtherPlugin")
+        val dchatPlugin = fakePlugin("dChat")
+
+        val received = ArrayList<String>()
+        var closed = false
+        val dchatProvider = java.util.function.Function<java.util.function.Consumer<Map<String, Any?>>, AutoCloseable> { sub ->
+            sub.accept(mapOf("type" to "CHAT", "plainLine" to "[Alice]  witajcie"))
+            AutoCloseable { closed = true }
+        }
+        val unrelatedProvider = java.util.function.Function<String, String> { it }
+        val registrations = mutableListOf<org.bukkit.plugin.RegisteredServiceProvider<*>>(
+            org.bukkit.plugin.RegisteredServiceProvider(
+                java.util.function.Function::class.java,
+                unrelatedProvider,
+                org.bukkit.plugin.ServicePriority.Normal,
+                otherPlugin,
+            )
+        )
+        val services = fakeServicesManager(registrations)
+        assertNull(findDChatBus(services))
+
+        registrations.add(
+            org.bukkit.plugin.RegisteredServiceProvider(
+                java.util.function.Function::class.java,
+                dchatProvider,
+                org.bukkit.plugin.ServicePriority.Normal,
+                dchatPlugin,
+            )
+        )
+
+        val discovered = findDChatBus(services)
+        assertNotNull(discovered)
+        val handle = discovered!!.apply(java.util.function.Consumer { payload ->
+            formatDiscordChatLine(payload)?.let(received::add)
+        })
+        assertEquals(listOf("[Alice]  witajcie"), received)
+        handle.close()
+        assertTrue(closed)
+    }
+
+    private fun fakeServicesManager(
+        registrations: List<org.bukkit.plugin.RegisteredServiceProvider<*>>,
+    ): org.bukkit.plugin.ServicesManager =
+        java.lang.reflect.Proxy.newProxyInstance(
+            javaClass.classLoader,
+            arrayOf(org.bukkit.plugin.ServicesManager::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getRegistrations" -> {
+                    val arg = args?.firstOrNull()
+                    if (arg is Class<*>) registrations.filter { it.service == arg } else registrations
+                }
+                else -> null
+            }
+        } as org.bukkit.plugin.ServicesManager
+
+    private fun fakePlugin(pluginName: String): org.bukkit.plugin.Plugin =
+        java.lang.reflect.Proxy.newProxyInstance(
+            javaClass.classLoader,
+            arrayOf(org.bukkit.plugin.Plugin::class.java),
+        ) { proxy, method, args ->
+            when (method.name) {
+                "getName" -> pluginName
+                "isEnabled" -> true
+                "hashCode" -> pluginName.hashCode()
+                "equals" -> proxy === args?.firstOrNull()
+                "toString" -> pluginName
+                else -> null
+            }
+        } as org.bukkit.plugin.Plugin
 }

@@ -25,3 +25,8 @@ status:
     offline: "#ef4444"
   # Czy aktualizować status (aktywność) bota liczbą graczy online
   update-bot-presence: true
+
+# Kanał Discord do przekazywania wiadomości czatu z pluginu dChat.
+# Kanał możesz ustawić tutaj lub na Discordzie komendą /mkbridge chat setup.
+chat:
+  channel-id: ""

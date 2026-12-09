@@ -2,7 +2,8 @@ name: MkBridge
 version: '${version}'
 main: com.mkbridge.MkBridgePlugin
 api-version: '26.3'
-description: Most między serwerem Minecraft a Discordem (embed ze statusem serwera).
+description: Most między serwerem Minecraft a Discordem (embed statusu i czat dChat).
+softdepend: [dChat]
 libraries:
   - org.jetbrains.kotlin:kotlin-stdlib:${kotlinVersion}
   - net.dv8tion:JDA:${jdaVersion}

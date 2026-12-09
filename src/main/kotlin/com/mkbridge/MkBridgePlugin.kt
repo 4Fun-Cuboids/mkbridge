@@ -16,6 +16,10 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.server.ServiceRegisterEvent
+import org.bukkit.event.server.ServiceUnregisterEvent
+import org.bukkit.plugin.RegisteredServiceProvider
+import org.bukkit.plugin.ServicesManager
 import org.bukkit.plugin.java.JavaPlugin
 import org.bukkit.scheduler.BukkitTask
 import java.io.File
@@ -23,10 +27,39 @@ import java.io.IOException
 import java.lang.management.ManagementFactory
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
+import java.util.function.Consumer
+import java.util.function.Function
 
 private val MINI_MESSAGE: MiniMessage = MiniMessage.miniMessage()
 private const val JOIN_QUIT_DEBOUNCE_TICKS = 20L
 private const val TICKS_PER_SECOND = 20L
+private const val MAX_DISCORD_MESSAGE_LENGTH = 2000
+
+internal fun formatDiscordChatLine(payload: Map<*, *>): String? {
+    val raw = payload["plainLine"] as? String ?: return null
+    val cleaned = buildString(raw.length) {
+        for (ch in raw) {
+            if (ch == '\n' || ch == '\t' || !ch.isISOControl()) {
+                append(ch)
+            }
+        }
+    }.trimEnd()
+    if (cleaned.isBlank()) return null
+    return if (cleaned.length <= MAX_DISCORD_MESSAGE_LENGTH) {
+        cleaned
+    } else {
+        cleaned.take(MAX_DISCORD_MESSAGE_LENGTH - 1) + "…"
+    }
+}
+
+@Suppress("UNCHECKED_CAST")
+internal fun findDChatBus(services: ServicesManager): Function<Consumer<Map<String, Any?>>, AutoCloseable>? =
+    services.getRegistrations(Function::class.java)
+        .firstOrNull { it.plugin.name.equals("dChat", ignoreCase = true) }
+        ?.provider as? Function<Consumer<Map<String, Any?>>, AutoCloseable>
+
+private fun isDChatBusRegistration(provider: RegisteredServiceProvider<*>): Boolean =
+    provider.service == Function::class.java && provider.plugin.name.equals("dChat", ignoreCase = true)
 
 internal fun formatServerVersion(
     serverName: String,
@@ -61,10 +94,11 @@ internal fun buildHelpLines(
     isAdmin: Boolean,
 ): List<Component> {
     val prefix = messages.getString("prefix") ?: ""
-    val lines = ArrayList<Component>(6)
+    val lines = ArrayList<Component>(7)
     lines.add(renderTemplate(messages.getString("help-header") ?: "MkBridge v<version>", prefix, emptyMap(), "version" to version))
     lines.add(renderTemplate(messages.getString("help-divider") ?: "---", prefix))
     lines.add(renderTemplate(messages.getString("help-discord-setup") ?: "[Discord] /mkbridge status setup", prefix))
+    lines.add(renderTemplate(messages.getString("help-discord-chat-setup") ?: "[Discord] /mkbridge chat setup", prefix))
     if (isAdmin) {
         lines.add(renderTemplate(messages.getString("help-status") ?: "/mkbridge status", prefix))
         lines.add(renderTemplate(messages.getString("help-refresh") ?: "/mkbridge refresh", prefix))
@@ -82,6 +116,9 @@ class MkBridgePlugin : JavaPlugin(), Listener {
     private lateinit var dataConfig: YamlConfiguration
     private var bridge: DiscordBridge? = null
 
+    @Volatile
+    private var dchatSubscription: AutoCloseable? = null
+
     private var periodicTask: BukkitTask? = null
     private var pendingDebounceTask: BukkitTask? = null
 
@@ -90,15 +127,17 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         loadMessages()
         loadData()
         startBridge()
+        server.pluginManager.registerEvents(this, this)
+        connectDChat()
         schedulePeriodicRefresh()
 
-        server.pluginManager.registerEvents(this, this)
         lifecycleManager.registerEventHandler(LifecycleEvents.COMMANDS) { event ->
             registerCommands(event.registrar())
         }
     }
 
     override fun onDisable() {
+        disconnectDChat()
         cancelTasks()
         val activeBridge = bridge
         bridge = null
@@ -115,6 +154,45 @@ class MkBridgePlugin : JavaPlugin(), Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     fun onPlayerQuit(event: PlayerQuitEvent) {
         scheduleDebouncedUpdate()
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onServiceRegister(event: ServiceRegisterEvent) {
+        if (isDChatBusRegistration(event.provider)) {
+            connectDChat()
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onServiceUnregister(event: ServiceUnregisterEvent) {
+        if (isDChatBusRegistration(event.provider)) {
+            disconnectDChat()
+        }
+    }
+
+    @Synchronized
+    private fun connectDChat() {
+        if (dchatSubscription != null) return
+        val bus = findDChatBus(server.servicesManager) ?: return
+        try {
+            dchatSubscription = bus.apply(Consumer { payload ->
+                val line = formatDiscordChatLine(payload) ?: return@Consumer
+                bridge?.sendChatMessage(line)
+            })
+            logger.info("Połączono z szyną wiadomości dChat.")
+        } catch (e: Exception) {
+            logger.warning("Nie udało się podłączyć do szyny wiadomości dChat: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    @Synchronized
+    private fun disconnectDChat() {
+        val sub = dchatSubscription ?: return
+        dchatSubscription = null
+        try {
+            sub.close()
+        } catch (_: Exception) {
+        }
     }
 
     private fun loadSettings() {
@@ -170,6 +248,7 @@ class MkBridgePlugin : JavaPlugin(), Listener {
             snapshotProvider = ::requestSnapshot,
             onBindingChanged = ::persistBindingFromSetup,
             onMessageIdChanged = ::persistMessageBindingOnly,
+            onChatChannelChanged = ::persistChatChannelFromSetup,
         ).apply { start() }
     }
 
@@ -180,6 +259,14 @@ class MkBridgePlugin : JavaPlugin(), Listener {
             settings = settings.copy(statusChannelId = channelId)
             saveStatusBinding(dataConfig, binding)
             saveData()
+        }
+    }
+
+    private fun persistChatChannelFromSetup(channelId: Long?) {
+        runOnMainIfEnabled {
+            config.set("chat.channel-id", channelId?.toString() ?: "")
+            saveConfig()
+            settings = settings.copy(chatChannelId = channelId)
         }
     }
 
@@ -369,6 +456,15 @@ class MkBridgePlugin : JavaPlugin(), Listener {
                 ?: "brak"
             sendMessage(sender, "status-channel-set", "channel" to channelId.toString(), "message" to messageText)
         }
+
+        val chatChannelId = runtime?.chatChannelId
+        if (chatChannelId == null) {
+            sendMessage(sender, "chat-channel-unset")
+        } else {
+            sendMessage(sender, "chat-channel-set", "channel" to chatChannelId.toString())
+        }
+
+        sendMessage(sender, if (dchatSubscription != null) "status-dchat-connected" else "status-dchat-missing")
         return Command.SINGLE_SUCCESS
     }
 
@@ -396,6 +492,7 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         settings = loadBridgeSettings(config)
         loadMessages()
         loadData()
+        connectDChat()
         schedulePeriodicRefresh()
 
         val activeBridge = bridge

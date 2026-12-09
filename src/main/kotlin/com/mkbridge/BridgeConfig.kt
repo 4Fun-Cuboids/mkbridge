@@ -27,6 +27,7 @@ data class BridgeSettings(
     val updateBotPresence: Boolean,
     val worldName: String? = null,
     val headCacheSize: Int = DEFAULT_HEAD_CACHE_SIZE,
+    val chatChannelId: Long? = null,
 ) {
     val hasConfiguredToken: Boolean
         get() = botToken.isNotBlank() && botToken != TOKEN_PLACEHOLDER
@@ -61,6 +62,7 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
     val botToken = config.getString("discord.token")?.trim().orEmpty()
     val guildId = parseSnowflake(config.get("discord.guild-id"))
     val statusChannelId = parseSnowflake(config.get("status.channel-id"))
+    val chatChannelId = parseSnowflake(config.get("chat.channel-id"))
     val serverName = config.getString("status.server-name")
         ?.trim()
         ?.takeIf { it.isNotEmpty() }
@@ -98,6 +100,7 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
         updateBotPresence = updateBotPresence,
         worldName = worldName,
         headCacheSize = headCacheSize,
+        chatChannelId = chatChannelId,
     )
 }
 

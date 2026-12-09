@@ -43,6 +43,13 @@ private val REQUIRED_CHANNEL_PERMISSIONS = EnumSet.of(
     Permission.MESSAGE_EMBED_LINKS,
 )
 
+private val REQUIRED_CHAT_PERMISSIONS = EnumSet.of(
+    Permission.VIEW_CHANNEL,
+    Permission.MESSAGE_SEND,
+)
+
+private val NO_ALLOWED_MENTIONS: Set<Message.MentionType> = emptySet()
+
 private const val SNAPSHOT_TIMEOUT_SECONDS = 5L
 private const val SHUTDOWN_EDIT_TIMEOUT_SECONDS = 4L
 private const val JDA_SHUTDOWN_TIMEOUT_SECONDS = 3L
@@ -62,6 +69,7 @@ data class BridgeRuntimeStatus(
     val botTag: String?,
     val channelId: Long?,
     val messageId: Long?,
+    val chatChannelId: Long? = null,
 )
 
 class DiscordBridge(
@@ -72,6 +80,7 @@ class DiscordBridge(
     private val snapshotProvider: () -> CompletableFuture<ServerSnapshot>,
     private val onBindingChanged: (channelId: Long?, binding: StatusMessageBinding?) -> Unit,
     private val onMessageIdChanged: (binding: StatusMessageBinding?) -> Unit,
+    private val onChatChannelChanged: (channelId: Long?) -> Unit = {},
 ) {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "MkBridge-Discord").apply { isDaemon = true }
@@ -103,6 +112,9 @@ class DiscordBridge(
     private var currentMessageId: Long? = initialSettings.statusChannelId?.let { initialBinding.messageIdFor(it) }
 
     @Volatile
+    private var currentChatChannelId: Long? = initialSettings.chatChannelId
+
+    @Volatile
     private var jda: JDA? = null
 
     @Volatile
@@ -110,6 +122,9 @@ class DiscordBridge(
 
     private var lastPresenceText: String? = null
     private var lastChannelError: String? = null
+
+    @Volatile
+    private var lastChatChannelError: String? = null
 
     // Serialized on the single-thread executor so thumbnail reuse/upload never races.
     private var lastGridKey: String? = null
@@ -126,6 +141,7 @@ class DiscordBridge(
         botTag = botTag,
         channelId = currentChannelId,
         messageId = currentMessageId,
+        chatChannelId = currentChatChannelId,
     )
 
     fun start() {
@@ -174,11 +190,45 @@ class DiscordBridge(
         } else if (currentMessageId == null && currentChannelId != null) {
             currentMessageId = binding.messageIdFor(currentChannelId!!)
         }
+        if (newSettings.chatChannelId != currentChatChannelId) {
+            currentChatChannelId = newSettings.chatChannelId
+            lastChatChannelError = null
+        }
         lastPresenceText = null
         if (channelChanged) {
             executor.execute {
                 resetThumbnailState(attachmentsEmpty = false)
                 warnedMissingAttachFiles = false
+            }
+        }
+    }
+
+    fun sendChatMessage(content: String) {
+        if (shuttingDown || state != ConnectionState.CONNECTED) return
+        val api = jda ?: return
+        val channelId = currentChatChannelId ?: return
+        val channel = api.getChannelById(GuildMessageChannel::class.java, channelId)
+        if (channel == null) {
+            warnChatChannelOnce("Nie znaleziono kanału czatu Discord o ID $channelId (sprawdź chat.channel-id lub uprawnienia bota).")
+            return
+        }
+        val missing = missingChatPermissions(channel)
+        if (missing.isNotEmpty()) {
+            warnChatChannelOnce("Brak uprawnień czatu na kanale #${channel.name}: ${missing.joinToString(", ") { it.getName() }}.")
+            return
+        }
+        try {
+            lastChatChannelError = null
+            channel.sendMessage(content)
+                .setAllowedMentions(NO_ALLOWED_MENTIONS)
+                .queue(null) { err ->
+                    if (!shuttingDown) {
+                        warnChatChannelOnce("Nie udało się wysłać wiadomości czatu na #${channel.name}: ${err.message ?: err.javaClass.simpleName}")
+                    }
+                }
+        } catch (e: Exception) {
+            if (!shuttingDown) {
+                warnChatChannelOnce("Nie udało się wysłać wiadomości czatu na #${channel.name}: ${e.message ?: e.javaClass.simpleName}")
             }
         }
     }
@@ -245,10 +295,20 @@ class DiscordBridge(
         val statusGroup = SubcommandGroupData("status", "Konfiguracja i obsługa embeda statusu")
             .addSubcommands(setupCmd, removeCmd, refreshCmd)
 
+        val chatSetupCmd = SubcommandData("setup", "Ustaw kanał Discord do przekazywania czatu z gry")
+            .addOptions(
+                OptionData(OptionType.CHANNEL, "channel", "Docelowy kanał (domyślnie bieżący)", false)
+                    .setChannelTypes(ChannelType.TEXT, ChannelType.NEWS)
+            )
+        val chatRemoveCmd = SubcommandData("remove", "Wyłącz przekazywanie czatu z gry na Discord")
+
+        val chatGroup = SubcommandGroupData("chat", "Konfiguracja kanału czatu z gry")
+            .addSubcommands(chatSetupCmd, chatRemoveCmd)
+
         val rootCommand = Commands.slash("mkbridge", "Zarządzanie mostem MkBridge")
             .setContexts(InteractionContextType.GUILD)
             .setDefaultPermissions(DefaultMemberPermissions.enabledFor(Permission.MANAGE_SERVER))
-            .addSubcommandGroups(statusGroup)
+            .addSubcommandGroups(statusGroup, chatGroup)
 
         val configuredGuildId = settings.guildId
         if (configuredGuildId != null) {
@@ -608,6 +668,52 @@ class DiscordBridge(
         }
     }
 
+    private fun handleChatSetupCommand(event: SlashCommandInteractionEvent) {
+        val currentTexts = texts
+        val optionChannel = event.getOption("channel")?.asChannel
+        val targetChannel: GuildMessageChannel? = if (optionChannel != null) {
+            optionChannel as? GuildMessageChannel
+        } else {
+            event.channel as? GuildMessageChannel
+        }
+
+        if (targetChannel == null || targetChannel.type !in SUPPORTED_TEXT_TYPES) {
+            event.hook.editOriginal(currentTexts.cmdChatSetupInvalidChannel).queue()
+            return
+        }
+
+        val missing = missingChatPermissions(targetChannel)
+        if (missing.isNotEmpty()) {
+            val permsText = missing.joinToString(", ") { it.getName() }
+            event.hook.editOriginal(
+                formatDiscordTemplate(
+                    currentTexts.cmdSetupNoPerms,
+                    "channel_id" to targetChannel.id,
+                    "permissions" to permsText,
+                )
+            ).queue()
+            return
+        }
+
+        currentChatChannelId = targetChannel.idLong
+        lastChatChannelError = null
+        onChatChannelChanged(targetChannel.idLong)
+        event.hook.editOriginal(
+            formatDiscordTemplate(currentTexts.cmdChatSetupSuccess, "channel_id" to targetChannel.id)
+        ).queue()
+    }
+
+    private fun handleChatRemoveCommand(event: SlashCommandInteractionEvent) {
+        if (currentChatChannelId == null) {
+            event.hook.editOriginal(texts.cmdChatRemoveNotSet).queue()
+            return
+        }
+        currentChatChannelId = null
+        lastChatChannelError = null
+        onChatChannelChanged(null)
+        event.hook.editOriginal(texts.cmdChatRemoveSuccess).queue()
+    }
+
     private fun captureSnapshotBlocking(): ServerSnapshot? = try {
         snapshotProvider().get(SNAPSHOT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
     } catch (_: Exception) {
@@ -628,9 +734,21 @@ class DiscordBridge(
         return REQUIRED_CHANNEL_PERMISSIONS.filter { !selfMember.hasPermission(channel, it) }
     }
 
+    private fun missingChatPermissions(channel: GuildMessageChannel): List<Permission> {
+        val selfMember = channel.guild.selfMember
+        return REQUIRED_CHAT_PERMISSIONS.filter { !selfMember.hasPermission(channel, it) }
+    }
+
     private fun warnChannelOnce(message: String) {
         if (message != lastChannelError) {
             lastChannelError = message
+            logger.warning(message)
+        }
+    }
+
+    private fun warnChatChannelOnce(message: String) {
+        if (message != lastChatChannelError) {
+            lastChatChannelError = message
             logger.warning(message)
         }
     }
@@ -674,14 +792,22 @@ class DiscordBridge(
         }
 
         override fun onSlashCommandInteraction(event: SlashCommandInteractionEvent) {
-            if (event.name != "mkbridge" || event.subcommandGroup != "status") return
+            if (event.name != "mkbridge") return
+            val group = event.subcommandGroup
+            if (group != "status" && group != "chat") return
 
             event.deferReply(true).queue(
                 {
-                    when (event.subcommandName) {
-                        "setup" -> handleSetupCommand(event)
-                        "remove" -> handleRemoveCommand(event)
-                        "refresh" -> handleRefreshCommand(event)
+                    when (group) {
+                        "status" -> when (event.subcommandName) {
+                            "setup" -> handleSetupCommand(event)
+                            "remove" -> handleRemoveCommand(event)
+                            "refresh" -> handleRefreshCommand(event)
+                        }
+                        "chat" -> when (event.subcommandName) {
+                            "setup" -> handleChatSetupCommand(event)
+                            "remove" -> handleChatRemoveCommand(event)
+                        }
                     }
                 },
                 { err -> logger.warning("Nie udało się odpowiedzieć na interakcję Discord: ${err.message}") },
