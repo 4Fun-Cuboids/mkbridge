@@ -607,7 +607,7 @@ class MkBridgePluginTest {
         val playerLines = buildHelpLines(yaml, "1.0.0", isAdmin = false)
         assertEquals(6, playerLines.size)
         assertEquals("\nUżyj kółka myszy, aby przewinąć czat.", plain.serialize(playerLines.last()))
-        assertEquals("MkBridge v1.0.0", plain.serialize(playerLines[0]))
+        assertEquals("Bridge | MkBridge v1.0.0", plain.serialize(playerLines[0]))
         assertTrue(hasDarkGrayStrikethrough(playerLines[1]))
         assertEquals("/mkbridge link", clickCommand(playerLines[2]))
         assertEquals("/mkbridge unlink", clickCommand(playerLines[3]))
@@ -645,7 +645,7 @@ class MkBridgePluginTest {
 
         val userYaml = YamlConfiguration().apply { setDefaults(yaml) }
         val fallbackLines = buildHelpLines(userYaml, "1.0.0", isAdmin = false)
-        assertEquals("MkBridge v1.0.0", plain.serialize(fallbackLines[0]))
+        assertEquals("Bridge | MkBridge v1.0.0", plain.serialize(fallbackLines[0]))
     }
 
     @Test
