@@ -60,7 +60,7 @@ data class DiscordTexts(
     val cmdChatRemoveSuccess: String = "✅ Wyłączono przekazywanie czatu na Discord.",
     val cmdChatRemoveNotSet: String = "ℹ️ Kanał czatu serwera nie jest obecnie ustawiony.",
     val linkSuccess: String = "✅ Połączono z kontem Minecraft **<player>**.",
-    val linkInvalidCode: String = "❌ Nieprawidłowy lub wygasły kod. Wpisz `/discord link` w grze, aby dostać nowy.",
+    val linkInvalidCode: String = "❌ Nieprawidłowy lub wygasły kod. Wpisz `/mkbridge link` w grze, aby dostać nowy.",
     val linkAlreadyLinked: String = "❌ Twoje konto jest już połączone z **<player>**. Najpierw użyj `/unlink`.",
     val linkRoleFailed: String = "⚠️ Nie udało się nadać roli <@&<role_id>>. Bot potrzebuje uprawnienia Zarządzanie rolami i roli wyżej niż ona.",
     val linkNicknameFailed: String = "⚠️ Nie udało się zmienić pseudonimu. Bot potrzebuje uprawnienia Zarządzanie pseudonimami i nie może zmienić go właścicielowi ani osobom z wyższą rolą.",
@@ -119,7 +119,7 @@ data class DiscordTexts(
             linkSuccess = yaml.getString("discord-link-success")
                 ?: "✅ Połączono z kontem Minecraft **<player>**.",
             linkInvalidCode = yaml.getString("discord-link-invalid-code")
-                ?: "❌ Nieprawidłowy lub wygasły kod. Wpisz `/discord link` w grze, aby dostać nowy.",
+                ?: "❌ Nieprawidłowy lub wygasły kod. Wpisz `/mkbridge link` w grze, aby dostać nowy.",
             linkAlreadyLinked = yaml.getString("discord-link-already-linked")
                 ?: "❌ Twoje konto jest już połączone z **<player>**. Najpierw użyj `/unlink`.",
             linkRoleFailed = yaml.getString("discord-link-role-failed")

@@ -26,15 +26,14 @@ PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automaticall
 
 ### Discord Slash Commands (everyone)
 
-- `/link <code>` — link your Discord account using the code from `/discord link`; grants the link role and Minecraft nickname.
+- `/link <code>` — link your Discord account using the code from `/mkbridge link`; grants the link role and Minecraft nickname.
 - `/unlink` — unlink your Minecraft account (removes the link role and the synced nickname).
 
 ### Minecraft Commands
 
 - `/mkbridge` (`/mkbridge help`) — show plugin help (`mkbridge.help`, `true`).
-- `/discord` — show whether your account is linked (`mkbridge.link`, `true`).
-- `/discord link` — get a one-time code valid for 5 minutes to confirm with `/link` on Discord (`mkbridge.link`).
-- `/discord unlink` — unlink your Discord account (`mkbridge.link`).
+- `/mkbridge link` — get a one-time code valid for 5 minutes to confirm with `/link` on Discord (`mkbridge.link`, `true`).
+- `/mkbridge unlink` — unlink your Discord account (`mkbridge.link`).
 - `/mkbridge status` — show Discord bot connection state, status/chat channel IDs, and `dChat` link state (`mkbridge.admin`, `op`).
 - `/mkbridge refresh` — push an immediate status embed update (`mkbridge.admin`, `op`).
 - `/mkbridge reload` — reload `config.yml`, `messages.yml`, and `data.yml` (`mkbridge.admin`, `op`).

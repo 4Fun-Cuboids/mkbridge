@@ -159,7 +159,7 @@ internal fun buildHelpLines(
     lines.add(renderTemplate(messages.getString("help-divider") ?: "---", prefix))
     lines.add(renderTemplate(messages.getString("help-discord-setup") ?: "[Discord] /mkbridge status setup", prefix))
     lines.add(renderTemplate(messages.getString("help-discord-chat-setup") ?: "[Discord] /mkbridge chat setup", prefix))
-    lines.add(renderTemplate(messages.getString("help-link") ?: "/discord link", prefix))
+    lines.add(renderTemplate(messages.getString("help-link") ?: "/mkbridge link", prefix))
     if (isAdmin) {
         lines.add(renderTemplate(messages.getString("help-status") ?: "/mkbridge status", prefix))
         lines.add(renderTemplate(messages.getString("help-refresh") ?: "/mkbridge refresh", prefix))
@@ -502,12 +502,26 @@ class MkBridgePlugin : JavaPlugin(), Listener {
     private fun registerCommands(registrar: Commands) {
         registrar.register(
             Commands.literal("mkbridge")
-                .requires { it.sender.hasPermission("mkbridge.help") || it.sender.hasPermission("mkbridge.admin") }
+                .requires {
+                    it.sender.hasPermission("mkbridge.help") ||
+                        it.sender.hasPermission("mkbridge.link") ||
+                        it.sender.hasPermission("mkbridge.admin")
+                }
                 .executes(::handleHelp)
                 .then(
                     Commands.literal("help")
                         .requires { it.sender.hasPermission("mkbridge.help") || it.sender.hasPermission("mkbridge.admin") }
                         .executes(::handleHelp)
+                )
+                .then(
+                    Commands.literal("link")
+                        .requires { it.sender is Player && it.sender.hasPermission("mkbridge.link") }
+                        .executes(::handleLink)
+                )
+                .then(
+                    Commands.literal("unlink")
+                        .requires { it.sender is Player && it.sender.hasPermission("mkbridge.link") }
+                        .executes(::handleUnlink)
                 )
                 .then(
                     Commands.literal("status")
@@ -528,26 +542,6 @@ class MkBridgePlugin : JavaPlugin(), Listener {
             "Pomoc i zarządzanie mostem MkBridge",
             emptyList(),
         )
-        registrar.register(
-            Commands.literal("discord")
-                .requires { it.sender is Player && it.sender.hasPermission("mkbridge.link") }
-                .executes(::handleLinkStatus)
-                .then(Commands.literal("link").executes(::handleLink))
-                .then(Commands.literal("unlink").executes(::handleUnlink))
-                .build(),
-            "Połącz konto Minecraft z kontem Discord",
-            emptyList(),
-        )
-    }
-
-    private fun handleLinkStatus(ctx: com.mojang.brigadier.context.CommandContext<io.papermc.paper.command.brigadier.CommandSourceStack>): Int {
-        val player = ctx.source.sender as? Player ?: return Command.SINGLE_SUCCESS
-        if (links.findByPlayer(player.uniqueId) != null) {
-            sendMessage(player, "link-status-linked")
-        } else {
-            sendMessage(player, "link-status-unlinked")
-        }
-        return Command.SINGLE_SUCCESS
     }
 
     private fun handleLink(ctx: com.mojang.brigadier.context.CommandContext<io.papermc.paper.command.brigadier.CommandSourceStack>): Int {
@@ -578,7 +572,7 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         val player = ctx.source.sender as? Player ?: return Command.SINGLE_SUCCESS
         val link = links.unlinkPlayer(player.uniqueId)
         if (link == null) {
-            sendMessage(player, "link-status-unlinked")
+            sendMessage(player, "unlink-not-linked")
             return Command.SINGLE_SUCCESS
         }
         persistLinks()

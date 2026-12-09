@@ -369,7 +369,7 @@ class DiscordBridge(
         val linkCommand = Commands.slash("link", "Połącz konto Discord z kontem Minecraft")
             .setContexts(InteractionContextType.GUILD)
             .addOptions(
-                OptionData(OptionType.STRING, "code", "Kod z komendy /discord link w grze", true)
+                OptionData(OptionType.STRING, "code", "Kod z komendy /mkbridge link w grze", true)
                     .setMaxLength(16)
             )
         val unlinkCommand = Commands.slash("unlink", "Odłącz konto Minecraft od swojego konta Discord")

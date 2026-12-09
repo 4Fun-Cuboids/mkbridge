@@ -616,7 +616,7 @@ class MkBridgePluginTest {
         assertNull(firstClickEvent(playerLines[3]))
         assertFalse(playerLines.any { plain.serialize(it).contains("🔒") })
         val linkClick = firstClickEvent(playerLines[4])
-        assertEquals("/discord link", (linkClick?.payload() as? ClickEvent.Payload.Text)?.value())
+        assertEquals("/mkbridge link", (linkClick?.payload() as? ClickEvent.Payload.Text)?.value())
 
         val adminLines = buildHelpLines(yaml, "1.0.0", isAdmin = true)
         assertEquals(8, adminLines.size)

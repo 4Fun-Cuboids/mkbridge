@@ -13,7 +13,7 @@ permissions:
     description: Pozwala wyświetlić pomoc MkBridge za pomocą /mkbridge.
     default: true
   mkbridge.link:
-    description: Pozwala połączyć konto Minecraft z kontem Discord za pomocą /discord.
+    description: Pozwala połączyć konto Minecraft z kontem Discord za pomocą /mkbridge link.
     default: true
   mkbridge.admin:
     description: Pozwala sprawdzać stan, odświeżać status i przeładowywać konfigurację MkBridge.
