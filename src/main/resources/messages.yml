@@ -17,6 +17,7 @@ chat-channel-set: "<prefix><gray>Kanał czatu: <white><channel></white></gray>"
 chat-channel-unset: "<prefix><gray>Kanał czatu: <dark_gray>nieustawiony</dark_gray></gray>"
 status-dchat-connected: "<prefix><gray>Integracja dChat: <green>połączono</green></gray>"
 status-dchat-missing: "<prefix><gray>Integracja dChat: <dark_gray>niewykryto</dark_gray></gray>"
+chat-discord-incoming: "<aqua>DC:</aqua> <blue>[</blue><white><author></white><blue>]</blue><gray>:</gray> <white><message></white>"
 
 help-header: "<prefix><gradient:#5865F2:#38bdf8>MkBridge</gradient> <dark_gray>v<version></dark_gray>"
 help-divider: "<dark_gray><strikethrough>                                                </strikethrough></dark_gray>"

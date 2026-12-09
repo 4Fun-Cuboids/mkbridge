@@ -8,6 +8,7 @@ import net.dv8tion.jda.api.entities.Message
 import net.dv8tion.jda.api.entities.channel.ChannelType
 import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent
+import net.dv8tion.jda.api.events.message.MessageReceivedEvent
 import net.dv8tion.jda.api.events.session.ReadyEvent
 import net.dv8tion.jda.api.events.session.SessionDisconnectEvent
 import net.dv8tion.jda.api.events.session.SessionInvalidateEvent
@@ -25,6 +26,7 @@ import net.dv8tion.jda.api.interactions.commands.build.Commands
 import net.dv8tion.jda.api.interactions.commands.build.OptionData
 import net.dv8tion.jda.api.interactions.commands.build.SubcommandData
 import net.dv8tion.jda.api.interactions.commands.build.SubcommandGroupData
+import net.dv8tion.jda.api.requests.CloseCode
 import net.dv8tion.jda.api.requests.ErrorResponse
 import net.dv8tion.jda.api.requests.GatewayIntent
 import net.dv8tion.jda.api.utils.FileUpload
@@ -81,6 +83,7 @@ class DiscordBridge(
     private val onBindingChanged: (channelId: Long?, binding: StatusMessageBinding?) -> Unit,
     private val onMessageIdChanged: (binding: StatusMessageBinding?) -> Unit,
     private val onChatChannelChanged: (channelId: Long?) -> Unit = {},
+    private val onDiscordChatMessage: (author: String, message: String) -> Unit = { _, _ -> },
 ) {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "MkBridge-Discord").apply { isDaemon = true }
@@ -113,6 +116,10 @@ class DiscordBridge(
 
     @Volatile
     private var currentChatChannelId: Long? = initialSettings.chatChannelId
+
+    @Volatile
+    var receiveChatEnabled: Boolean = true
+        private set
 
     @Volatile
     private var jda: JDA? = null
@@ -151,12 +158,22 @@ class DiscordBridge(
             logger.warning("Brak tokena bota Discord. Uzupełnij discord.token w plugins/MkBridge/config.yml i wykonaj /mkbridge reload.")
             return
         }
+        connectJda(withMessageIntents = true)
+    }
 
+    private fun connectJda(withMessageIntents: Boolean) {
+        val currentSettings = settings
+        receiveChatEnabled = withMessageIntents
         state = ConnectionState.CONNECTING
         executor.execute {
             if (shuttingDown) return@execute
             try {
-                val built = JDABuilder.createLight(currentSettings.botToken, EnumSet.noneOf(GatewayIntent::class.java))
+                val intents = if (withMessageIntents) {
+                    EnumSet.of(GatewayIntent.GUILD_MESSAGES, GatewayIntent.MESSAGE_CONTENT)
+                } else {
+                    EnumSet.noneOf(GatewayIntent::class.java)
+                }
+                val built = JDABuilder.createLight(currentSettings.botToken, intents)
                     .setEnableShutdownHook(false)
                     .addEventListeners(DiscordListener())
                     .build()
@@ -788,7 +805,25 @@ class DiscordBridge(
         }
 
         override fun onShutdown(event: ShutdownEvent) {
-            state = if (settings.hasConfiguredToken) ConnectionState.DISCONNECTED else ConnectionState.UNCONFIGURED
+            if (!shuttingDown && receiveChatEnabled && event.closeCode == CloseCode.DISALLOWED_INTENTS) {
+                logger.warning("Brak włączonego 'Message Content Intent' w Discord Developer Portal (zakładka Bot) — odbieranie wiadomości z Discorda jest wyłączone. Włącz ten intent i wykonaj /mkbridge reload.")
+                connectJda(withMessageIntents = false)
+                return
+            }
+            if (event.jda === jda) {
+                state = if (settings.hasConfiguredToken) ConnectionState.DISCONNECTED else ConnectionState.UNCONFIGURED
+            }
+        }
+
+        override fun onMessageReceived(event: MessageReceivedEvent) {
+            if (shuttingDown || event.author.isBot || event.isWebhookMessage || event.message.type.isSystem) return
+            val targetChannelId = currentChatChannelId ?: return
+            if (event.channel.idLong != targetChannelId) return
+
+            val author = sanitizeIncomingAuthor(event.member?.effectiveName ?: event.author.effectiveName)
+            val attachments = event.message.attachments.mapNotNull { it.fileName.takeIf(String::isNotBlank) }
+            val text = formatIncomingDiscordMessage(event.message.contentDisplay, attachments) ?: return
+            onDiscordChatMessage(author, text)
         }
 
         override fun onSlashCommandInteraction(event: SlashCommandInteractionEvent) {

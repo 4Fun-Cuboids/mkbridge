@@ -709,6 +709,34 @@ class MkBridgePluginTest {
         assertEquals(listOf("[Alice]  witajcie"), received)
         handle.close()
         assertTrue(closed)
+
+        val inboundReceived = ArrayList<Pair<String, String>>()
+        val inboundProvider = java.util.function.BiConsumer<String, String> { member, msg ->
+            inboundReceived.add(member to msg)
+        }
+        registrations.add(
+            org.bukkit.plugin.RegisteredServiceProvider(
+                java.util.function.BiConsumer::class.java,
+                inboundProvider,
+                org.bukkit.plugin.ServicePriority.Normal,
+                dchatPlugin,
+            )
+        )
+        val inbound = findDChatInbound(services)
+        assertNotNull(inbound)
+        assertEquals("Maciek", sanitizeIncomingAuthor("  Maciek\u0000\n "))
+        assertEquals("Discord", sanitizeIncomingAuthor("   \u0000 "))
+        assertNull(formatIncomingDiscordMessage("   \n\t  "))
+        assertEquals(
+            "hej linia 2 [screen.png]",
+            formatIncomingDiscordMessage("hej\r\nlinia 2\u0000", listOf("screen.png")),
+        )
+        assertEquals("[image.png]", formatIncomingDiscordMessage("", listOf("image.png")))
+        inbound!!.accept(
+            sanitizeIncomingAuthor("Maciek"),
+            formatIncomingDiscordMessage("czesc z discorda")!!,
+        )
+        assertEquals(listOf("Maciek" to "czesc z discorda"), inboundReceived)
     }
 
     private fun fakeServicesManager(

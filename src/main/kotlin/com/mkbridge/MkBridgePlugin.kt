@@ -27,6 +27,7 @@ import java.io.IOException
 import java.lang.management.ManagementFactory
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
+import java.util.function.BiConsumer
 import java.util.function.Consumer
 import java.util.function.Function
 
@@ -34,8 +35,11 @@ private val MINI_MESSAGE: MiniMessage = MiniMessage.miniMessage()
 private const val JOIN_QUIT_DEBOUNCE_TICKS = 20L
 private const val TICKS_PER_SECOND = 20L
 private const val MAX_DISCORD_MESSAGE_LENGTH = 2000
+private const val MAX_MINECRAFT_AUTHOR_LENGTH = 32
+private const val MAX_MINECRAFT_CHAT_LENGTH = 512
 private val DISCORD_MASS_MENTION_REGEX = Regex("@(everyone|here)", RegexOption.IGNORE_CASE)
 private val DISCORD_ID_MENTION_REGEX = Regex("<@([!&]?\\d+)>")
+private val WHITESPACE_COLLAPSE_REGEX = Regex("[\\r\\n\\t]+")
 
 internal fun neutralizeDiscordMentions(text: String): String =
     text.replace(DISCORD_ID_MENTION_REGEX, "<@\u200B$1>")
@@ -59,11 +63,56 @@ internal fun formatDiscordChatLine(payload: Map<*, *>): String? {
     }
 }
 
+internal fun sanitizeIncomingAuthor(raw: String): String {
+    val cleaned = buildString(raw.length) {
+        for (ch in raw) {
+            if (!ch.isISOControl()) append(ch)
+        }
+    }.trim()
+    if (cleaned.isEmpty()) return "Discord"
+    return if (cleaned.length <= MAX_MINECRAFT_AUTHOR_LENGTH) {
+        cleaned
+    } else {
+        cleaned.take(MAX_MINECRAFT_AUTHOR_LENGTH - 1) + "…"
+    }
+}
+
+internal fun formatIncomingDiscordMessage(
+    contentDisplay: String,
+    attachmentNames: List<String> = emptyList(),
+): String? {
+    val singleLine = buildString(contentDisplay.length) {
+        for (ch in contentDisplay.replace(WHITESPACE_COLLAPSE_REGEX, " ")) {
+            if (!ch.isISOControl()) append(ch)
+        }
+    }.trim()
+    val attachmentText = attachmentNames
+        .map { sanitizeIncomingAuthor(it) }
+        .joinToString(" ") { "[$it]" }
+    val combined = when {
+        singleLine.isNotEmpty() && attachmentText.isNotEmpty() -> "$singleLine $attachmentText"
+        singleLine.isNotEmpty() -> singleLine
+        attachmentText.isNotEmpty() -> attachmentText
+        else -> return null
+    }
+    return if (combined.length <= MAX_MINECRAFT_CHAT_LENGTH) {
+        combined
+    } else {
+        combined.take(MAX_MINECRAFT_CHAT_LENGTH - 1) + "…"
+    }
+}
+
 @Suppress("UNCHECKED_CAST")
 internal fun findDChatBus(services: ServicesManager): Function<Consumer<Map<String, Any?>>, AutoCloseable>? =
     services.getRegistrations(Function::class.java)
         .firstOrNull { it.plugin.name.equals("dChat", ignoreCase = true) }
         ?.provider as? Function<Consumer<Map<String, Any?>>, AutoCloseable>
+
+@Suppress("UNCHECKED_CAST")
+internal fun findDChatInbound(services: ServicesManager): BiConsumer<String, String>? =
+    services.getRegistrations(BiConsumer::class.java)
+        .firstOrNull { it.plugin.name.equals("dChat", ignoreCase = true) }
+        ?.provider as? BiConsumer<String, String>
 
 private fun isDChatBusRegistration(provider: RegisteredServiceProvider<*>): Boolean =
     provider.service == Function::class.java && provider.plugin.name.equals("dChat", ignoreCase = true)
@@ -256,7 +305,28 @@ class MkBridgePlugin : JavaPlugin(), Listener {
             onBindingChanged = ::persistBindingFromSetup,
             onMessageIdChanged = ::persistMessageBindingOnly,
             onChatChannelChanged = ::persistChatChannelFromSetup,
+            onDiscordChatMessage = ::handleIncomingDiscordChat,
         ).apply { start() }
+    }
+
+    private fun handleIncomingDiscordChat(author: String, message: String) {
+        runOnMainIfEnabled {
+            val inbound = findDChatInbound(server.servicesManager)
+            if (inbound != null) {
+                inbound.accept(author, message)
+            } else {
+                val template = messages.getString("chat-discord-incoming")
+                    ?: "<aqua>DC:</aqua> <blue>[</blue><white><author></white><blue>]</blue><gray>:</gray> <white><message></white>"
+                val line = renderTemplate(
+                    template,
+                    messages.getString("prefix") ?: "",
+                    emptyMap(),
+                    "author" to author,
+                    "message" to message,
+                )
+                server.sendMessage(line)
+            }
+        }
     }
 
     private fun persistBindingFromSetup(channelId: Long?, binding: StatusMessageBinding?) {
@@ -504,6 +574,7 @@ class MkBridgePlugin : JavaPlugin(), Listener {
 
         val activeBridge = bridge
         val needsRestart = activeBridge == null ||
+            !activeBridge.receiveChatEnabled ||
             oldSettings.botToken != settings.botToken ||
             oldSettings.guildId != settings.guildId
 

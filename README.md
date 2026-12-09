@@ -2,11 +2,11 @@
 
 > **Vibe warning:** This plugin was vibe-coded. I have not reviewed the code and take no responsibility for any bugs, data loss, or issues caused by running it. Use at your own risk.
 
-PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automatically updates a live server status embed (player count, server version, server uptime, in-game time and day, world age, online player list, and an online player head grid thumbnail) and optionally forwards formatted public chat messages from `dChat` to a chosen Discord channel.
+PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automatically updates a live server status embed (player count, server version, server uptime, in-game time and day, world age, online player list, and an online player head grid thumbnail) and syncs chat both ways with `dChat` in a chosen Discord channel.
 
 ## Discord Setup
 
-1. Create an application and bot in the [Discord Developer Portal](https://discord.com/developers/applications) and copy the bot token (no privileged intents required).
+1. Create an application and bot in the [Discord Developer Portal](https://discord.com/developers/applications), copy the bot token, and enable **Message Content Intent** under **Bot → Privileged Gateway Intents** (required for Discord → Minecraft chat).
 2. Invite the bot to your Discord server with the `bot` and `applications.commands` scopes and permissions to **View Channels**, **Send Messages**, **Embed Links**, and **Attach Files** (for the player head grid thumbnail).
 3. Put the bot token in `plugins/MkBridge/config.yml` under `discord.token` (optionally set `discord.guild-id` for instant slash command registration) and run `/mkbridge reload`.
 4. In Discord, run `/mkbridge status setup` (and optionally `/mkbridge chat setup` when `dChat` is installed) in the target channel (or pass the `channel` option).
