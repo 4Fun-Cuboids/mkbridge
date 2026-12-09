@@ -59,6 +59,20 @@ data class DiscordTexts(
     val cmdChatSetupInvalidChannel: String = "❌ Wybrany kanał nie obsługuje wiadomości tekstowych.",
     val cmdChatRemoveSuccess: String = "✅ Wyłączono przekazywanie czatu na Discord.",
     val cmdChatRemoveNotSet: String = "ℹ️ Kanał czatu serwera nie jest obecnie ustawiony.",
+    val linkSuccess: String = "✅ Połączono z kontem Minecraft **<player>**.",
+    val linkInvalidCode: String = "❌ Nieprawidłowy lub wygasły kod. Wpisz `/discord link` w grze, aby dostać nowy.",
+    val linkAlreadyLinked: String = "❌ Twoje konto jest już połączone z **<player>**. Najpierw użyj `/unlink`.",
+    val linkRoleFailed: String = "⚠️ Nie udało się nadać roli <@&<role_id>>. Bot potrzebuje uprawnienia Zarządzanie rolami i roli wyżej niż ona.",
+    val linkNicknameFailed: String = "⚠️ Nie udało się zmienić pseudonimu. Bot potrzebuje uprawnienia Zarządzanie pseudonimami i nie może zmienić go właścicielowi ani osobom z wyższą rolą.",
+    val unlinkSuccess: String = "✅ Odłączono konto Minecraft **<player>**.",
+    val unlinkNotLinked: String = "ℹ️ Twoje konto nie jest połączone z kontem Minecraft.",
+    val cmdLinkRoleSet: String = "✅ Połączone konta otrzymają rolę <@&<role_id>>.",
+    val cmdLinkRoleCleared: String = "✅ Połączone konta nie otrzymają już roli.",
+    val cmdLinkRoleUnmanageable: String = "❌ Bot nie może nadawać roli <@&<role_id>>. Potrzebuje uprawnienia Zarządzanie rolami i roli wyżej niż ona.",
+    val cmdLinkNicknameOn: String = "✅ Pseudonim połączonych kont będzie ustawiany na nazwę z gry.",
+    val cmdLinkNicknameOff: String = "✅ Pseudonim połączonych kont nie będzie zmieniany.",
+    val cmdLinkUnlinkSuccess: String = "✅ Odłączono <@<user_id>> od konta **<player>**.",
+    val cmdLinkUnlinkNotLinked: String = "ℹ️ <@<user_id>> nie ma połączonego konta Minecraft.",
 ) {
     companion object {
         fun from(yaml: ConfigurationSection): DiscordTexts = DiscordTexts(
@@ -102,6 +116,34 @@ data class DiscordTexts(
                 ?: "✅ Wyłączono przekazywanie czatu na Discord.",
             cmdChatRemoveNotSet = yaml.getString("discord-cmd-chat-remove-not-set")
                 ?: "ℹ️ Kanał czatu serwera nie jest obecnie ustawiony.",
+            linkSuccess = yaml.getString("discord-link-success")
+                ?: "✅ Połączono z kontem Minecraft **<player>**.",
+            linkInvalidCode = yaml.getString("discord-link-invalid-code")
+                ?: "❌ Nieprawidłowy lub wygasły kod. Wpisz `/discord link` w grze, aby dostać nowy.",
+            linkAlreadyLinked = yaml.getString("discord-link-already-linked")
+                ?: "❌ Twoje konto jest już połączone z **<player>**. Najpierw użyj `/unlink`.",
+            linkRoleFailed = yaml.getString("discord-link-role-failed")
+                ?: "⚠️ Nie udało się nadać roli <@&<role_id>>. Bot potrzebuje uprawnienia Zarządzanie rolami i roli wyżej niż ona.",
+            linkNicknameFailed = yaml.getString("discord-link-nickname-failed")
+                ?: "⚠️ Nie udało się zmienić pseudonimu. Bot potrzebuje uprawnienia Zarządzanie pseudonimami i nie może zmienić go właścicielowi ani osobom z wyższą rolą.",
+            unlinkSuccess = yaml.getString("discord-unlink-success")
+                ?: "✅ Odłączono konto Minecraft **<player>**.",
+            unlinkNotLinked = yaml.getString("discord-unlink-not-linked")
+                ?: "ℹ️ Twoje konto nie jest połączone z kontem Minecraft.",
+            cmdLinkRoleSet = yaml.getString("discord-cmd-link-role-set")
+                ?: "✅ Połączone konta otrzymają rolę <@&<role_id>>.",
+            cmdLinkRoleCleared = yaml.getString("discord-cmd-link-role-cleared")
+                ?: "✅ Połączone konta nie otrzymają już roli.",
+            cmdLinkRoleUnmanageable = yaml.getString("discord-cmd-link-role-unmanageable")
+                ?: "❌ Bot nie może nadawać roli <@&<role_id>>. Potrzebuje uprawnienia Zarządzanie rolami i roli wyżej niż ona.",
+            cmdLinkNicknameOn = yaml.getString("discord-cmd-link-nickname-on")
+                ?: "✅ Pseudonim połączonych kont będzie ustawiany na nazwę z gry.",
+            cmdLinkNicknameOff = yaml.getString("discord-cmd-link-nickname-off")
+                ?: "✅ Pseudonim połączonych kont nie będzie zmieniany.",
+            cmdLinkUnlinkSuccess = yaml.getString("discord-cmd-link-unlink-success")
+                ?: "✅ Odłączono <@<user_id>> od konta **<player>**.",
+            cmdLinkUnlinkNotLinked = yaml.getString("discord-cmd-link-unlink-not-linked")
+                ?: "ℹ️ <@<user_id>> nie ma połączonego konta Minecraft.",
         )
     }
 }

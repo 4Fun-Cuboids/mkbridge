@@ -4,12 +4,16 @@ import com.mojang.brigadier.Command
 import io.papermc.paper.command.brigadier.Commands
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import org.bukkit.Bukkit
 import org.bukkit.World
 import org.bukkit.command.CommandSender
+import org.bukkit.entity.Player
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
@@ -155,6 +159,7 @@ internal fun buildHelpLines(
     lines.add(renderTemplate(messages.getString("help-divider") ?: "---", prefix))
     lines.add(renderTemplate(messages.getString("help-discord-setup") ?: "[Discord] /mkbridge status setup", prefix))
     lines.add(renderTemplate(messages.getString("help-discord-chat-setup") ?: "[Discord] /mkbridge chat setup", prefix))
+    lines.add(renderTemplate(messages.getString("help-link") ?: "/discord link", prefix))
     if (isAdmin) {
         lines.add(renderTemplate(messages.getString("help-status") ?: "/mkbridge status", prefix))
         lines.add(renderTemplate(messages.getString("help-refresh") ?: "/mkbridge refresh", prefix))
@@ -171,6 +176,7 @@ class MkBridgePlugin : JavaPlugin(), Listener {
     private lateinit var dataFile: File
     private lateinit var dataConfig: YamlConfiguration
     private var bridge: DiscordBridge? = null
+    private val links = AccountLinks()
 
     @Volatile
     private var dchatSubscription: AutoCloseable? = null
@@ -205,6 +211,9 @@ class MkBridgePlugin : JavaPlugin(), Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     fun onPlayerJoin(event: PlayerJoinEvent) {
         scheduleDebouncedUpdate()
+        val renamed = links.updatePlayerName(event.player.uniqueId, event.player.name) ?: return
+        persistLinks()
+        bridge?.grantLinkPerks(renamed)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -284,6 +293,7 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         } else {
             YamlConfiguration()
         }
+        links.load(dataConfig)
     }
 
     private fun saveData() {
@@ -306,7 +316,34 @@ class MkBridgePlugin : JavaPlugin(), Listener {
             onMessageIdChanged = ::persistMessageBindingOnly,
             onChatChannelChanged = ::persistChatChannelFromSetup,
             onDiscordChatMessage = ::handleIncomingDiscordChat,
+            links = links,
+            onLinkChanged = ::handleLinkChangedOnDiscord,
+            onLinkSettingsChanged = ::persistLinkSettings,
         ).apply { start() }
+    }
+
+    private fun handleLinkChangedOnDiscord(link: AccountLink, linked: Boolean) {
+        runOnMainIfEnabled {
+            persistLinks()
+            val player = server.getPlayer(link.playerId) ?: return@runOnMainIfEnabled
+            sendMessage(player, if (linked) "link-success" else "link-removed-on-discord")
+        }
+    }
+
+    private fun persistLinks() {
+        runOnMainIfEnabled {
+            links.save(dataConfig)
+            saveData()
+        }
+    }
+
+    private fun persistLinkSettings(roleId: Long?, syncNickname: Boolean) {
+        runOnMainIfEnabled {
+            config.set("link.role-id", roleId?.toString() ?: "")
+            config.set("link.sync-nickname", syncNickname)
+            saveConfig()
+            settings = settings.copy(linkRoleId = roleId, syncNickname = syncNickname)
+        }
     }
 
     private fun handleIncomingDiscordChat(author: String, message: String) {
@@ -491,6 +528,63 @@ class MkBridgePlugin : JavaPlugin(), Listener {
             "Pomoc i zarządzanie mostem MkBridge",
             emptyList(),
         )
+        registrar.register(
+            Commands.literal("discord")
+                .requires { it.sender is Player && it.sender.hasPermission("mkbridge.link") }
+                .executes(::handleLinkStatus)
+                .then(Commands.literal("link").executes(::handleLink))
+                .then(Commands.literal("unlink").executes(::handleUnlink))
+                .build(),
+            "Połącz konto Minecraft z kontem Discord",
+            emptyList(),
+        )
+    }
+
+    private fun handleLinkStatus(ctx: com.mojang.brigadier.context.CommandContext<io.papermc.paper.command.brigadier.CommandSourceStack>): Int {
+        val player = ctx.source.sender as? Player ?: return Command.SINGLE_SUCCESS
+        if (links.findByPlayer(player.uniqueId) != null) {
+            sendMessage(player, "link-status-linked")
+        } else {
+            sendMessage(player, "link-status-unlinked")
+        }
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun handleLink(ctx: com.mojang.brigadier.context.CommandContext<io.papermc.paper.command.brigadier.CommandSourceStack>): Int {
+        val player = ctx.source.sender as? Player ?: return Command.SINGLE_SUCCESS
+        if (links.findByPlayer(player.uniqueId) != null) {
+            sendMessage(player, "link-already-linked")
+            return Command.SINGLE_SUCCESS
+        }
+        if (bridge?.runtimeStatus()?.state != ConnectionState.CONNECTED) {
+            sendMessage(player, "link-unavailable")
+            return Command.SINGLE_SUCCESS
+        }
+        val code = links.issueCode(player.uniqueId, player.name)
+        val codeComponent = Component.text(code, NamedTextColor.WHITE, TextDecoration.BOLD)
+            .clickEvent(ClickEvent.copyToClipboard(code))
+        player.sendMessage(
+            renderTemplate(
+                messages.getString("link-code") ?: "<code>",
+                messages.getString("prefix") ?: "",
+                mapOf("code" to codeComponent),
+                "minutes" to LINK_CODE_TTL.toMinutes().toString(),
+            )
+        )
+        return Command.SINGLE_SUCCESS
+    }
+
+    private fun handleUnlink(ctx: com.mojang.brigadier.context.CommandContext<io.papermc.paper.command.brigadier.CommandSourceStack>): Int {
+        val player = ctx.source.sender as? Player ?: return Command.SINGLE_SUCCESS
+        val link = links.unlinkPlayer(player.uniqueId)
+        if (link == null) {
+            sendMessage(player, "link-status-unlinked")
+            return Command.SINGLE_SUCCESS
+        }
+        persistLinks()
+        bridge?.revokeLinkPerks(link)
+        sendMessage(player, "unlink-success")
+        return Command.SINGLE_SUCCESS
     }
 
     private fun handleHelp(ctx: com.mojang.brigadier.context.CommandContext<io.papermc.paper.command.brigadier.CommandSourceStack>): Int {

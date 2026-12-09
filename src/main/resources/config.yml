@@ -30,3 +30,11 @@ status:
 # Kanał możesz ustawić tutaj lub na Discordzie komendą /mkbridge chat setup.
 chat:
   channel-id: ""
+
+# Łączenie kont Minecraft z Discordem (/discord link w grze, /link na Discordzie).
+# Rolę i synchronizację pseudonimu możesz ustawić tutaj lub na Discordzie komendą /mkbridge link.
+link:
+  # ID roli nadawanej po połączeniu konta (puste = bez roli)
+  role-id: ""
+  # Czy ustawiać pseudonim na Discordzie na nazwę gracza z Minecrafta
+  sync-nickname: true

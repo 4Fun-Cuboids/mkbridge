@@ -28,6 +28,8 @@ data class BridgeSettings(
     val worldName: String? = null,
     val headCacheSize: Int = DEFAULT_HEAD_CACHE_SIZE,
     val chatChannelId: Long? = null,
+    val linkRoleId: Long? = null,
+    val syncNickname: Boolean = true,
 ) {
     val hasConfiguredToken: Boolean
         get() = botToken.isNotBlank() && botToken != TOKEN_PLACEHOLDER
@@ -87,6 +89,8 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
     val onlineColor = parseHexColor(config.getString("status.colors.online"), DEFAULT_ONLINE_COLOR)
     val offlineColor = parseHexColor(config.getString("status.colors.offline"), DEFAULT_OFFLINE_COLOR)
     val updateBotPresence = config.getBoolean("status.update-bot-presence", true)
+    val linkRoleId = parseSnowflake(config.get("link.role-id"))
+    val syncNickname = config.getBoolean("link.sync-nickname", true)
 
     return BridgeSettings(
         botToken = botToken,
@@ -101,6 +105,8 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
         worldName = worldName,
         headCacheSize = headCacheSize,
         chatChannelId = chatChannelId,
+        linkRoleId = linkRoleId,
+        syncNickname = syncNickname,
     )
 }
 

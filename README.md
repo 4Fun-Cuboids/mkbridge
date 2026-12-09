@@ -2,12 +2,12 @@
 
 > **Vibe warning:** This plugin was vibe-coded. I have not reviewed the code and take no responsibility for any bugs, data loss, or issues caused by running it. Use at your own risk.
 
-PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automatically updates a live server status embed (player count, server version, server uptime, in-game time and day, world age, online player list, and an online player head grid thumbnail) and syncs chat both ways with `dChat` in a chosen Discord channel.
+PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automatically updates a live server status embed (player count, server version, server uptime, in-game time and day, world age, online player list, and an online player head grid thumbnail) syncs chat both ways with `dChat` in a chosen Discord channel, and links Minecraft accounts to Discord accounts (optional role and nickname sync).
 
 ## Discord Setup
 
 1. Create an application and bot in the [Discord Developer Portal](https://discord.com/developers/applications), copy the bot token, and enable **Message Content Intent** under **Bot → Privileged Gateway Intents** (required for Discord → Minecraft chat).
-2. Invite the bot to your Discord server with the `bot` and `applications.commands` scopes and permissions to **View Channels**, **Send Messages**, **Embed Links**, and **Attach Files** (for the player head grid thumbnail).
+2. Invite the bot to your Discord server with the `bot` and `applications.commands` scopes and permissions to **View Channels**, **Send Messages**, **Embed Links**, and **Attach Files** (for the player head grid thumbnail). For account linking also grant **Manage Roles** (the bot's role must be above the link role) and **Manage Nicknames**.
 3. Put the bot token in `plugins/MkBridge/config.yml` under `discord.token` (optionally set `discord.guild-id` for instant slash command registration) and run `/mkbridge reload`.
 4. In Discord, run `/mkbridge status setup` (and optionally `/mkbridge chat setup` when `dChat` is installed) in the target channel (or pass the `channel` option).
 
@@ -20,19 +20,30 @@ PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automaticall
 - `/mkbridge status remove` — stop updating and delete the status embed.
 - `/mkbridge chat setup [channel]` — set the Discord channel receiving formatted public `dChat` messages.
 - `/mkbridge chat remove` — disable forwarding `dChat` messages to Discord.
+- `/mkbridge link role [role]` — set the role given to linked accounts (also moves already linked members); without `role`, stop giving one.
+- `/mkbridge link nickname <enabled>` — toggle setting linked members' nickname to their Minecraft name.
+- `/mkbridge link unlink <user>` — unlink a user's Minecraft account.
+
+### Discord Slash Commands (everyone)
+
+- `/link <code>` — link your Discord account using the code from `/discord link`; grants the link role and Minecraft nickname.
+- `/unlink` — unlink your Minecraft account (removes the link role and the synced nickname).
 
 ### Minecraft Commands
 
 - `/mkbridge` (`/mkbridge help`) — show plugin help (`mkbridge.help`, `true`).
+- `/discord` — show whether your account is linked (`mkbridge.link`, `true`).
+- `/discord link` — get a one-time code valid for 5 minutes to confirm with `/link` on Discord (`mkbridge.link`).
+- `/discord unlink` — unlink your Discord account (`mkbridge.link`).
 - `/mkbridge status` — show Discord bot connection state, status/chat channel IDs, and `dChat` link state (`mkbridge.admin`, `op`).
 - `/mkbridge refresh` — push an immediate status embed update (`mkbridge.admin`, `op`).
 - `/mkbridge reload` — reload `config.yml`, `messages.yml`, and `data.yml` (`mkbridge.admin`, `op`).
 
 ## Configuration
 
-- `plugins/MkBridge/config.yml` — bot token, optional `guild-id`, target `status.channel-id`, `chat.channel-id`, `status.world` (default Overworld), `server-name`, refresh interval (default `3s`, min `3s`), `status.head-cache-size` (LRU head cache, default `128`), max listed players, embed colors, and bot presence toggle.
+- `plugins/MkBridge/config.yml` — bot token, optional `guild-id`, target `status.channel-id`, `chat.channel-id`, `status.world` (default Overworld), `server-name`, refresh interval (default `3s`, min `3s`), `status.head-cache-size` (LRU head cache, default `128`), max listed players, embed colors, bot presence toggle, `link.role-id`, and `link.sync-nickname`.
 - `plugins/MkBridge/messages.yml` — MiniMessage in-game messages and Discord embed/command texts (Polish by default).
-- `plugins/MkBridge/data.yml` — persisted Discord message ID for the status embed.
+- `plugins/MkBridge/data.yml` — persisted Discord message ID for the status embed and linked accounts.
 
 ## Build & Dev Server
 

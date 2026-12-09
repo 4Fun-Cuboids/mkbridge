@@ -602,7 +602,7 @@ class MkBridgePluginTest {
         }
 
         val playerLines = buildHelpLines(yaml, "1.0.0", isAdmin = false)
-        assertEquals(4, playerLines.size)
+        assertEquals(5, playerLines.size)
         assertEquals("Bridge | MkBridge v1.0.0", plain.serialize(playerLines[0]))
         assertTrue(hasDarkGrayStrikethrough(playerLines[1]))
         val discordSetupPlain = plain.serialize(playerLines[2])
@@ -615,16 +615,18 @@ class MkBridgePluginTest {
         assertTrue(discordChatSetupPlain.contains("/mkbridge chat setup"))
         assertNull(firstClickEvent(playerLines[3]))
         assertFalse(playerLines.any { plain.serialize(it).contains("🔒") })
+        val linkClick = firstClickEvent(playerLines[4])
+        assertEquals("/discord link", (linkClick?.payload() as? ClickEvent.Payload.Text)?.value())
 
         val adminLines = buildHelpLines(yaml, "1.0.0", isAdmin = true)
-        assertEquals(7, adminLines.size)
-        for (idx in 4..6) {
+        assertEquals(8, adminLines.size)
+        for (idx in 5..7) {
             assertTrue(plain.serialize(adminLines[idx]).contains("🔒"))
             assertNotNull(firstClickEvent(adminLines[idx]))
             assertTrue(collectHovers(adminLines[idx]).joinToString("\n").contains("mkbridge.admin"))
         }
 
-        val statusClick = firstClickEvent(adminLines[4])
+        val statusClick = firstClickEvent(adminLines[5])
         assertEquals(ClickEvent.Action.RUN_COMMAND, statusClick?.action())
         assertEquals("/mkbridge status", (statusClick?.payload() as? ClickEvent.Payload.Text)?.value())
 
@@ -769,4 +771,86 @@ class MkBridgePluginTest {
                 else -> null
             }
         } as org.bukkit.plugin.Plugin
+
+    @Test
+    fun linkCodeLinksAccountsOnceAndExpires() {
+        var now = Instant.ofEpochSecond(1_700_000_000L)
+        val links = AccountLinks(clock = { now })
+        val steve = UUID.randomUUID()
+        val alex = UUID.randomUUID()
+
+        val stale = links.issueCode(steve, "Steve")
+        val code = links.issueCode(steve, "Steve")
+        assertEquals(LINK_CODE_LENGTH, code.length)
+        assertEquals(LinkResult.InvalidCode, links.redeem(stale, 11L, 99L), "a newer code must replace the old one")
+
+        val typed = code.lowercase().chunked(3).joinToString(" - ")
+        val linked = links.redeem(typed, 11L, 99L) as LinkResult.Linked
+        assertEquals(AccountLink(steve, "Steve", 11L, 99L), linked.link)
+        assertEquals(linked.link, links.findByPlayer(steve))
+        assertEquals(LinkResult.InvalidCode, links.redeem(code, 12L, 99L), "a code must work only once")
+
+        val alexCode = links.issueCode(alex, "Alex")
+        assertEquals(LinkResult.DiscordAlreadyLinked(linked.link), links.redeem(alexCode, 11L, 99L))
+        now = now.plus(LINK_CODE_TTL)
+        assertEquals(LinkResult.InvalidCode, links.redeem(alexCode, 12L, 99L), "an expired code must be rejected")
+        assertNull(links.findByPlayer(alex))
+
+        assertNull(links.updatePlayerName(steve, "Steve"))
+        assertEquals("Steve2", links.updatePlayerName(steve, "Steve2")?.playerName)
+        assertEquals("Steve2", links.unlinkDiscord(11L)?.playerName)
+        assertNull(links.findByPlayer(steve))
+        assertNull(links.unlinkPlayer(steve))
+
+        val relinkCode = links.issueCode(steve, "Steve2")
+        assertTrue(links.redeem(relinkCode, 13L, 99L) is LinkResult.Linked, "an unlinked player must be able to link again")
+    }
+
+    @Test
+    fun accountLinksSurviveSaveAndLoadAndSkipBrokenEntries() {
+        val links = AccountLinks()
+        val steve = UUID.randomUUID()
+        links.redeem(links.issueCode(steve, "Steve"), 123456789012345678L, 99L)
+
+        val data = YamlConfiguration()
+        links.save(data)
+        data.set("links.not-a-uuid.name", "Broken")
+        data.set("links.${UUID.randomUUID()}.name", "NoDiscord")
+        val reloaded = YamlConfiguration().apply { loadFromString(data.saveToString()) }
+
+        val restored = AccountLinks().apply { load(reloaded) }
+        assertEquals(AccountLink(steve, "Steve", 123456789012345678L, 99L), restored.findByPlayer(steve))
+        assertEquals(listOf(steve), restored.linksInGuild(99L).map { it.playerId })
+        assertTrue(restored.linksInGuild(1L).isEmpty())
+    }
+
+    @Test
+    fun linkSettingsAndTextsLoadFromBundledResources() {
+        val configYaml = checkNotNull(javaClass.classLoader.getResourceAsStream("config.yml"))
+            .bufferedReader(Charsets.UTF_8).use { YamlConfiguration.loadConfiguration(it) }
+        val defaults = loadBridgeSettings(configYaml)
+        assertNull(defaults.linkRoleId)
+        assertTrue(defaults.syncNickname)
+        configYaml.set("link.role-id", "555666777888999000")
+        configYaml.set("link.sync-nickname", false)
+        val custom = loadBridgeSettings(configYaml)
+        assertEquals(555666777888999000L, custom.linkRoleId)
+        assertFalse(custom.syncNickname)
+
+        val messagesYaml = checkNotNull(javaClass.classLoader.getResourceAsStream("messages.yml"))
+            .bufferedReader(Charsets.UTF_8).use { YamlConfiguration.loadConfiguration(it) }
+        val texts = DiscordTexts.from(messagesYaml)
+        assertEquals(texts, DiscordTexts.from(YamlConfiguration()), "Discord text fallbacks must match messages.yml")
+        assertEquals("✅ Połączone konta otrzymają rolę <@&42>.", formatDiscordTemplate(texts.cmdLinkRoleSet, "role_id" to "42"))
+
+        val plain = PlainTextComponentSerializer.plainText()
+        val codeLine = renderTemplate(
+            messagesYaml.getString("link-code")!!,
+            messagesYaml.getString("prefix")!!,
+            mapOf("code" to Component.text("ABC234")),
+            "minutes" to "5",
+        )
+        val rendered = plain.serialize(codeLine)
+        assertTrue(rendered.contains("ABC234") && rendered.contains("5 min"), rendered)
+    }
 }

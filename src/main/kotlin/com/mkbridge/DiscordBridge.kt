@@ -4,6 +4,8 @@ import net.dv8tion.jda.api.JDA
 import net.dv8tion.jda.api.JDABuilder
 import net.dv8tion.jda.api.Permission
 import net.dv8tion.jda.api.entities.Activity
+import net.dv8tion.jda.api.entities.Guild
+import net.dv8tion.jda.api.entities.Member
 import net.dv8tion.jda.api.entities.Message
 import net.dv8tion.jda.api.entities.channel.ChannelType
 import net.dv8tion.jda.api.entities.channel.middleman.GuildMessageChannel
@@ -84,6 +86,9 @@ class DiscordBridge(
     private val onMessageIdChanged: (binding: StatusMessageBinding?) -> Unit,
     private val onChatChannelChanged: (channelId: Long?) -> Unit = {},
     private val onDiscordChatMessage: (author: String, message: String) -> Unit = { _, _ -> },
+    private val links: AccountLinks = AccountLinks(),
+    private val onLinkChanged: (link: AccountLink, linked: Boolean) -> Unit = { _, _ -> },
+    private val onLinkSettingsChanged: (roleId: Long?, syncNickname: Boolean) -> Unit = { _, _ -> },
 ) {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "MkBridge-Discord").apply { isDaemon = true }
@@ -116,6 +121,12 @@ class DiscordBridge(
 
     @Volatile
     private var currentChatChannelId: Long? = initialSettings.chatChannelId
+
+    @Volatile
+    private var currentLinkRoleId: Long? = initialSettings.linkRoleId
+
+    @Volatile
+    private var currentSyncNickname: Boolean = initialSettings.syncNickname
 
     @Volatile
     var receiveChatEnabled: Boolean = true
@@ -207,6 +218,8 @@ class DiscordBridge(
         } else if (currentMessageId == null && currentChannelId != null) {
             currentMessageId = binding.messageIdFor(currentChannelId!!)
         }
+        currentLinkRoleId = newSettings.linkRoleId
+        currentSyncNickname = newSettings.syncNickname
         if (newSettings.chatChannelId != currentChatChannelId) {
             currentChatChannelId = newSettings.chatChannelId
             lastChatChannelError = null
@@ -247,6 +260,23 @@ class DiscordBridge(
             if (!shuttingDown) {
                 warnChatChannelOnce("Nie udało się wysłać wiadomości czatu na #${channel.name}: ${e.message ?: e.javaClass.simpleName}")
             }
+        }
+    }
+
+    fun revokeLinkPerks(link: AccountLink) {
+        runLinkTask { revokeLinkPerksBlocking(link) }
+    }
+
+    fun grantLinkPerks(link: AccountLink) {
+        runLinkTask { grantLinkPerksBlocking(link) }
+    }
+
+    private fun runLinkTask(task: () -> Unit) {
+        if (shuttingDown || jda == null) return
+        try {
+            executor.execute { if (!shuttingDown) task() }
+        } catch (_: Exception) {
+            // Executor already stopped during shutdown.
         }
     }
 
@@ -322,16 +352,35 @@ class DiscordBridge(
         val chatGroup = SubcommandGroupData("chat", "Konfiguracja kanału czatu z gry")
             .addSubcommands(chatSetupCmd, chatRemoveCmd)
 
+        val linkRoleCmd = SubcommandData("role", "Ustaw rolę nadawaną po połączeniu konta (bez opcji: wyłącz)")
+            .addOptions(OptionData(OptionType.ROLE, "role", "Rola dla połączonych kont", false))
+        val linkNicknameCmd = SubcommandData("nickname", "Włącz lub wyłącz ustawianie pseudonimu na nazwę z gry")
+            .addOptions(OptionData(OptionType.BOOLEAN, "enabled", "Czy ustawiać pseudonim", true))
+        val linkUnlinkCmd = SubcommandData("unlink", "Odłącz konto Minecraft wybranego użytkownika")
+            .addOptions(OptionData(OptionType.USER, "user", "Użytkownik Discord", true))
+
+        val linkGroup = SubcommandGroupData("link", "Konfiguracja łączenia kont Minecraft")
+            .addSubcommands(linkRoleCmd, linkNicknameCmd, linkUnlinkCmd)
+
         val rootCommand = Commands.slash("mkbridge", "Zarządzanie mostem MkBridge")
             .setContexts(InteractionContextType.GUILD)
             .setDefaultPermissions(DefaultMemberPermissions.enabledFor(Permission.MANAGE_SERVER))
-            .addSubcommandGroups(statusGroup, chatGroup)
+            .addSubcommandGroups(statusGroup, chatGroup, linkGroup)
+        val linkCommand = Commands.slash("link", "Połącz konto Discord z kontem Minecraft")
+            .setContexts(InteractionContextType.GUILD)
+            .addOptions(
+                OptionData(OptionType.STRING, "code", "Kod z komendy /discord link w grze", true)
+                    .setMaxLength(16)
+            )
+        val unlinkCommand = Commands.slash("unlink", "Odłącz konto Minecraft od swojego konta Discord")
+            .setContexts(InteractionContextType.GUILD)
+        val commands = listOf(rootCommand, linkCommand, unlinkCommand)
 
         val configuredGuildId = settings.guildId
         if (configuredGuildId != null) {
             val guild = api.getGuildById(configuredGuildId)
             if (guild != null) {
-                guild.updateCommands().addCommands(rootCommand).queue(
+                guild.updateCommands().addCommands(commands).queue(
                     { logger.info("Zarejestrowano komendy slash MkBridge na serwerze Discord (${guild.name}).") },
                     { err -> logger.warning("Nie udało się zarejestrować komend slash na serwerze Discord: ${err.message}") },
                 )
@@ -341,7 +390,7 @@ class DiscordBridge(
             logger.warning("Nie znaleziono serwera Discord o ID $configuredGuildId, rejestruję komendy globalnie.")
         }
 
-        api.updateCommands().addCommands(rootCommand).queue(
+        api.updateCommands().addCommands(commands).queue(
             { logger.info("Zarejestrowano globalne komendy slash MkBridge.") },
             { err -> logger.warning("Nie udało się zarejestrować globalnych komend slash: ${err.message}") },
         )
@@ -731,6 +780,144 @@ class DiscordBridge(
         event.hook.editOriginal(texts.cmdChatRemoveSuccess).queue()
     }
 
+    private fun handleLinkCommand(event: SlashCommandInteractionEvent) {
+        val guild = event.guild ?: return
+        val code = event.getOption("code")?.asString.orEmpty()
+        val currentTexts = texts
+        when (val result = links.redeem(code, event.user.idLong, guild.idLong)) {
+            LinkResult.InvalidCode -> event.hook.editOriginal(currentTexts.linkInvalidCode).queue()
+            is LinkResult.DiscordAlreadyLinked -> event.hook.editOriginal(
+                formatDiscordTemplate(currentTexts.linkAlreadyLinked, "player" to result.existing.playerName)
+            ).queue()
+            is LinkResult.Linked -> {
+                onLinkChanged(result.link, true)
+                executor.execute {
+                    val warnings = grantLinkPerksBlocking(result.link)
+                    val reply = formatDiscordTemplate(currentTexts.linkSuccess, "player" to result.link.playerName)
+                    event.hook.editOriginal((listOf(reply) + warnings).joinToString("\n")).queue()
+                }
+            }
+        }
+    }
+
+    private fun handleUnlinkCommand(event: SlashCommandInteractionEvent, discordId: Long, admin: Boolean) {
+        val currentTexts = texts
+        val link = links.unlinkDiscord(discordId)
+        if (link == null) {
+            val reply = if (admin) currentTexts.cmdLinkUnlinkNotLinked else currentTexts.unlinkNotLinked
+            event.hook.editOriginal(formatDiscordTemplate(reply, "user_id" to discordId.toString())).queue()
+            return
+        }
+        onLinkChanged(link, false)
+        executor.execute {
+            revokeLinkPerksBlocking(link)
+            val reply = if (admin) currentTexts.cmdLinkUnlinkSuccess else currentTexts.unlinkSuccess
+            event.hook.editOriginal(
+                formatDiscordTemplate(reply, "user_id" to discordId.toString(), "player" to link.playerName)
+            ).queue()
+        }
+    }
+
+    private fun handleLinkRoleCommand(event: SlashCommandInteractionEvent) {
+        val guild = event.guild ?: return
+        val currentTexts = texts
+        val role = event.getOption("role")?.asRole
+        if (role != null && !canAssignRole(guild, role.idLong)) {
+            event.hook.editOriginal(formatDiscordTemplate(currentTexts.cmdLinkRoleUnmanageable, "role_id" to role.id)).queue()
+            return
+        }
+        val previousRoleId = currentLinkRoleId
+        val newRoleId = role?.idLong
+        currentLinkRoleId = newRoleId
+        onLinkSettingsChanged(newRoleId, currentSyncNickname)
+        val reply = if (role == null) currentTexts.cmdLinkRoleCleared else formatDiscordTemplate(currentTexts.cmdLinkRoleSet, "role_id" to role.id)
+        event.hook.editOriginal(reply).queue()
+        if (previousRoleId != newRoleId) {
+            executor.execute { swapLinkRole(guild, previousRoleId, newRoleId) }
+        }
+    }
+
+    private fun handleLinkNicknameCommand(event: SlashCommandInteractionEvent) {
+        val enabled = event.getOption("enabled")?.asBoolean ?: return
+        currentSyncNickname = enabled
+        onLinkSettingsChanged(currentLinkRoleId, enabled)
+        event.hook.editOriginal(if (enabled) texts.cmdLinkNicknameOn else texts.cmdLinkNicknameOff).queue()
+    }
+
+    // Moves already linked members from the old link role to the new one, so a role change applies to everyone.
+    private fun swapLinkRole(guild: Guild, oldRoleId: Long?, newRoleId: Long?) {
+        val oldRole = oldRoleId?.takeIf { canAssignRole(guild, it) }?.let(guild::getRoleById)
+        val newRole = newRoleId?.let(guild::getRoleById)
+        for (link in links.linksInGuild(guild.idLong)) {
+            if (shuttingDown) return
+            val member = retrieveMember(guild, link.discordId) ?: continue
+            try {
+                if (oldRole != null) guild.removeRoleFromMember(member, oldRole).complete()
+                if (newRole != null) guild.addRoleToMember(member, newRole).complete()
+            } catch (e: Exception) {
+                logger.warning("Nie udało się zmienić roli połączonego konta ${link.playerName}: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    // Gives the member the link role and Minecraft nickname; returns Discord-facing warnings for what failed.
+    private fun grantLinkPerksBlocking(link: AccountLink): List<String> {
+        val guild = jda?.getGuildById(link.guildId) ?: return emptyList()
+        val member = retrieveMember(guild, link.discordId) ?: return emptyList()
+        val warnings = ArrayList<String>(2)
+        val roleId = currentLinkRoleId
+        if (roleId != null) {
+            val role = guild.getRoleById(roleId)
+            val granted = role != null && canAssignRole(guild, roleId) && runCatching {
+                guild.addRoleToMember(member, role).complete()
+            }.isSuccess
+            if (!granted) warnings += formatDiscordTemplate(texts.linkRoleFailed, "role_id" to roleId.toString())
+        }
+        if (currentSyncNickname && member.nickname != link.playerName) {
+            val renamed = canRename(guild, member) && runCatching {
+                guild.modifyNickname(member, link.playerName).complete()
+            }.isSuccess
+            if (!renamed) warnings += texts.linkNicknameFailed
+        }
+        return warnings
+    }
+
+    private fun revokeLinkPerksBlocking(link: AccountLink) {
+        val guild = jda?.getGuildById(link.guildId) ?: return
+        val member = retrieveMember(guild, link.discordId) ?: return
+        try {
+            val roleId = currentLinkRoleId
+            val role = roleId?.let(guild::getRoleById)
+            if (role != null && canAssignRole(guild, role.idLong)) {
+                guild.removeRoleFromMember(member, role).complete()
+            }
+            // Only clear a nickname we set; a nickname the member picked later stays.
+            if (member.nickname == link.playerName && canRename(guild, member)) {
+                guild.modifyNickname(member, null).complete()
+            }
+        } catch (e: Exception) {
+            logger.warning("Nie udało się cofnąć roli lub pseudonimu konta ${link.playerName}: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    private fun retrieveMember(guild: Guild, discordId: Long): Member? = try {
+        guild.retrieveMemberById(discordId).complete()
+    } catch (_: Exception) {
+        null // The member left the server.
+    }
+
+    private fun canAssignRole(guild: Guild, roleId: Long): Boolean {
+        val role = guild.getRoleById(roleId) ?: return false
+        val self = guild.selfMember
+        return !role.isPublicRole && !role.isManaged &&
+            self.hasPermission(Permission.MANAGE_ROLES) && self.canInteract(role)
+    }
+
+    private fun canRename(guild: Guild, member: Member): Boolean {
+        val self = guild.selfMember
+        return self.hasPermission(Permission.NICKNAME_MANAGE) && self.canInteract(member)
+    }
+
     private fun captureSnapshotBlocking(): ServerSnapshot? = try {
         snapshotProvider().get(SNAPSHOT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
     } catch (_: Exception) {
@@ -827,13 +1014,33 @@ class DiscordBridge(
         }
 
         override fun onSlashCommandInteraction(event: SlashCommandInteractionEvent) {
+            if (event.name == "link" || event.name == "unlink") {
+                event.deferReply(true).queue(
+                    {
+                        if (event.name == "link") {
+                            handleLinkCommand(event)
+                        } else {
+                            handleUnlinkCommand(event, event.user.idLong, admin = false)
+                        }
+                    },
+                    { err -> logger.warning("Nie udało się odpowiedzieć na interakcję Discord: ${err.message}") },
+                )
+                return
+            }
             if (event.name != "mkbridge") return
             val group = event.subcommandGroup
-            if (group != "status" && group != "chat") return
+            if (group != "status" && group != "chat" && group != "link") return
 
             event.deferReply(true).queue(
                 {
                     when (group) {
+                        "link" -> when (event.subcommandName) {
+                            "role" -> handleLinkRoleCommand(event)
+                            "nickname" -> handleLinkNicknameCommand(event)
+                            "unlink" -> event.getOption("user")?.asUser?.let {
+                                handleUnlinkCommand(event, it.idLong, admin = true)
+                            }
+                        }
                         "status" -> when (event.subcommandName) {
                             "setup" -> handleSetupCommand(event)
                             "remove" -> handleRemoveCommand(event)
