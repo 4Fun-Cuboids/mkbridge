@@ -651,10 +651,17 @@ class MkBridgePluginTest {
     fun dChatBusDiscoveryAndChatLineSanitizationWorkCorrectly() {
         assertNull(formatDiscordChatLine(emptyMap<String, Any?>()))
         assertNull(formatDiscordChatLine(mapOf("plainLine" to "   \n  \u0000 ")))
+        val sanitized = formatDiscordChatLine(
+            mapOf("plainLine" to "[Alice]  hej\u0000 @Bob @everyone @HERE <@12345> <@!67890> <@&999>   "),
+        )!!
         assertEquals(
-            "[Alice]  hej @everyone",
-            formatDiscordChatLine(mapOf("plainLine" to "[Alice]  hej\u0000 @everyone   ")),
+            "[Alice]  hej @Bob @\u200Beveryone @\u200BHERE <@\u200B12345> <@\u200B!67890> <@\u200B&999>",
+            sanitized,
         )
+        assertFalse(sanitized.contains("@everyone", ignoreCase = true))
+        assertFalse(sanitized.contains("@here", ignoreCase = true))
+        assertFalse(Regex("<@[!&]?\\d+>").containsMatchIn(sanitized))
+        assertTrue(sanitized.contains("@Bob"))
         assertEquals(
             "VIP Admin napisał(a):\nLinia 1\nLinia 2",
             formatDiscordChatLine(mapOf("plainLine" to "VIP Admin napisał(a):\r\nLinia 1\nLinia 2\n")),

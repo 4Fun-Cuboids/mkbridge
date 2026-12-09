@@ -34,6 +34,12 @@ private val MINI_MESSAGE: MiniMessage = MiniMessage.miniMessage()
 private const val JOIN_QUIT_DEBOUNCE_TICKS = 20L
 private const val TICKS_PER_SECOND = 20L
 private const val MAX_DISCORD_MESSAGE_LENGTH = 2000
+private val DISCORD_MASS_MENTION_REGEX = Regex("@(everyone|here)", RegexOption.IGNORE_CASE)
+private val DISCORD_ID_MENTION_REGEX = Regex("<@([!&]?\\d+)>")
+
+internal fun neutralizeDiscordMentions(text: String): String =
+    text.replace(DISCORD_ID_MENTION_REGEX, "<@\u200B$1>")
+        .replace(DISCORD_MASS_MENTION_REGEX, "@\u200B$1")
 
 internal fun formatDiscordChatLine(payload: Map<*, *>): String? {
     val raw = payload["plainLine"] as? String ?: return null
@@ -45,10 +51,11 @@ internal fun formatDiscordChatLine(payload: Map<*, *>): String? {
         }
     }.trimEnd()
     if (cleaned.isBlank()) return null
-    return if (cleaned.length <= MAX_DISCORD_MESSAGE_LENGTH) {
-        cleaned
+    val safe = neutralizeDiscordMentions(cleaned)
+    return if (safe.length <= MAX_DISCORD_MESSAGE_LENGTH) {
+        safe
     } else {
-        cleaned.take(MAX_DISCORD_MESSAGE_LENGTH - 1) + "…"
+        safe.take(MAX_DISCORD_MESSAGE_LENGTH - 1) + "…"
     }
 }
 
