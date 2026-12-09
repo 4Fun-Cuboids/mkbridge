@@ -48,7 +48,7 @@ PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automaticall
 Requires Java 25.
 
 ```bash
-make build   # builds build/libs/MkBridge-1.0.0.jar
+make build   # builds build/libs/MkBridge-1.1.0.jar
 make server  # sets up and starts a local Paper 26.3 dev server
 ```
 

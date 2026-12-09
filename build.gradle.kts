@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "com.mkbridge"
-version = "1.0.0"
+version = "1.1.0"
 
 val jdaVersion = "6.7.0"
 
