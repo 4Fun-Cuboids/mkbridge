@@ -23,5 +23,7 @@ Follow *A Philosophy of Software Design* (John Ousterhout):
 - **Platform:** PaperMC 26.3, Kotlin 2.5 (JVM 25), Gradle Kotlin DSL (`./gradlew build`).
 - **Commits:** Prefix every commit message with `vibe:` (e.g. `vibe: Fix recipe reload`).
 - **Git author:** `Maciej Krzyżanowski <krzmaciek@gmail.com>`.
+- **Workflow:** Commit straight to `main`, one commit per change. No branches, no pull requests.
+- **No AI traces:** Never attribute work to an AI. No `Co-Authored-By` or other trailers, no AI mentions or links in commits, code, comments, or docs.
 - **Messages (`src/main/resources/messages.yml`):** Concise, natural Polish using MiniMessage with a restrained color palette — no bloated multi-line headers, bullet spam, or rainbow formatting.
 - **Minimalistic style:** Keep code, comments, docs, and file count lean. Avoid wall-of-text slop, boilerplate, and unnecessary classes — preserve the minimal flavor of the codebase.
