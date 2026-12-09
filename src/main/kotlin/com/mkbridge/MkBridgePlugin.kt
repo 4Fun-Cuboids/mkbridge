@@ -161,17 +161,23 @@ internal fun buildHelpLines(
     isAdmin: Boolean,
 ): List<Component> {
     val prefix = messages.getString("prefix") ?: ""
-    val lines = ArrayList<Component>(7)
+    val keys = buildList {
+        add("help-link")
+        add("help-unlink")
+        add("help-discord-link")
+        if (isAdmin) {
+            add("help-status")
+            add("help-refresh")
+            add("help-reload")
+            add("help-discord-setup")
+            add("help-discord-chat-setup")
+            add("help-discord-link-role")
+        }
+    }
+    val lines = ArrayList<Component>(keys.size + 2)
     lines.add(renderTemplate(messages.getString("help-header") ?: "MkBridge v<version>", prefix, emptyMap(), "version" to version))
     lines.add(renderTemplate(messages.getString("help-divider") ?: "---", prefix))
-    lines.add(renderTemplate(messages.getString("help-discord-setup") ?: "[Discord] /mkbridge status setup", prefix))
-    lines.add(renderTemplate(messages.getString("help-discord-chat-setup") ?: "[Discord] /mkbridge chat setup", prefix))
-    lines.add(renderTemplate(messages.getString("help-link") ?: "/mkbridge link", prefix))
-    if (isAdmin) {
-        lines.add(renderTemplate(messages.getString("help-status") ?: "/mkbridge status", prefix))
-        lines.add(renderTemplate(messages.getString("help-refresh") ?: "/mkbridge refresh", prefix))
-        lines.add(renderTemplate(messages.getString("help-reload") ?: "/mkbridge reload", prefix))
-    }
+    keys.mapTo(lines) { renderTemplate(messages.getString(it) ?: it, prefix) }
     return lines
 }
 

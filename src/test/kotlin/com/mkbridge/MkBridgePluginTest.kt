@@ -601,34 +601,32 @@ class MkBridgePluginTest {
             return (darkGray && strike) || c.children().any { hasDarkGrayStrikethrough(it, darkGray, strike) }
         }
 
+        fun clickCommand(c: Component): String? =
+            (firstClickEvent(c)?.payload() as? ClickEvent.Payload.Text)?.value()
+
         val playerLines = buildHelpLines(yaml, "1.0.0", isAdmin = false)
         assertEquals(5, playerLines.size)
         assertEquals("Bridge | MkBridge v1.0.0", plain.serialize(playerLines[0]))
         assertTrue(hasDarkGrayStrikethrough(playerLines[1]))
-        val discordSetupPlain = plain.serialize(playerLines[2])
-        assertTrue(discordSetupPlain.contains("[Discord]"))
-        assertTrue(discordSetupPlain.contains("/mkbridge status setup"))
-        assertTrue(discordSetupPlain.contains("wpisz na Discordzie"))
-        assertNull(firstClickEvent(playerLines[2]))
-        assertTrue(collectHovers(playerLines[2]).isNotEmpty())
-        val discordChatSetupPlain = plain.serialize(playerLines[3])
-        assertTrue(discordChatSetupPlain.contains("/mkbridge chat setup"))
-        assertNull(firstClickEvent(playerLines[3]))
+        assertEquals("/mkbridge link", clickCommand(playerLines[2]))
+        assertEquals("/mkbridge unlink", clickCommand(playerLines[3]))
+        assertEquals(" [Discord] /link <kod> – potwierdź kod z gry", plain.serialize(playerLines[4]))
+        assertNull(firstClickEvent(playerLines[4]))
         assertFalse(playerLines.any { plain.serialize(it).contains("🔒") })
-        val linkClick = firstClickEvent(playerLines[4])
-        assertEquals("/mkbridge link", (linkClick?.payload() as? ClickEvent.Payload.Text)?.value())
 
         val adminLines = buildHelpLines(yaml, "1.0.0", isAdmin = true)
-        assertEquals(8, adminLines.size)
-        for (idx in 5..7) {
-            assertTrue(plain.serialize(adminLines[idx]).contains("🔒"))
-            assertNotNull(firstClickEvent(adminLines[idx]))
-            assertTrue(collectHovers(adminLines[idx]).joinToString("\n").contains("mkbridge.admin"))
+        assertEquals(11, adminLines.size)
+        assertEquals(playerLines.map(plain::serialize), adminLines.take(5).map(plain::serialize))
+        for (idx in 2 until adminLines.size) {
+            assertTrue(collectHovers(adminLines[idx]).isNotEmpty(), "every command line must explain itself on hover")
+            assertEquals(idx >= 5, plain.serialize(adminLines[idx]).startsWith(" 🔒 "), "lock marks admin lines only")
         }
-
-        val statusClick = firstClickEvent(adminLines[5])
-        assertEquals(ClickEvent.Action.RUN_COMMAND, statusClick?.action())
-        assertEquals("/mkbridge status", (statusClick?.payload() as? ClickEvent.Payload.Text)?.value())
+        assertEquals(listOf("/mkbridge status", "/mkbridge refresh", "/mkbridge reload"), adminLines.subList(5, 8).map(::clickCommand))
+        for (idx in 8..10) {
+            assertTrue(plain.serialize(adminLines[idx]).contains("[Discord] /mkbridge "))
+            assertNull(firstClickEvent(adminLines[idx]))
+            assertTrue(collectHovers(adminLines[idx]).joinToString("\n").contains("Zarządzanie serwerem"))
+        }
 
         val prefix = yaml.getString("prefix")!!
         val connectedTag = renderTemplate(
