@@ -173,6 +173,7 @@ internal fun buildHelpLines(
             add("help-discord-chat-setup")
             add("help-discord-link-role")
         }
+        add("help-footer")
     }
     val lines = ArrayList<Component>(keys.size + 2)
     lines.add(renderTemplate(messages.getString("help-header") ?: "MkBridge v<version>", prefix, emptyMap(), "version" to version))
