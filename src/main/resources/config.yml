@@ -23,6 +23,8 @@ status:
   colors:
     online: "#22c55e"
     offline: "#ef4444"
+    # Restart zlecony przez plugin MkMaint
+    restarting: "#f59e0b"
   # Czy aktualizować status (aktywność) bota liczbą graczy online
   update-bot-presence: true
 

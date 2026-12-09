@@ -864,4 +864,52 @@ class MkBridgePluginTest {
         assertEquals("Maciek", plain.serialize(linkedAuthor))
         assertEquals("Konto w grze: Steve", plain.serialize(linkedAuthor.hoverEvent()!!.value() as Component))
     }
+
+    @Test
+    fun statusEmbedShowsMkMaintRestart() {
+        val msgStream = checkNotNull(javaClass.classLoader.getResourceAsStream("messages.yml"))
+        val texts = DiscordTexts.from(msgStream.bufferedReader(Charsets.UTF_8).use { YamlConfiguration.loadConfiguration(it) })
+        val settings = BridgeSettings(
+            botToken = "token",
+            guildId = null,
+            statusChannelId = 123L,
+            serverName = "4Fun Survival",
+            refreshSeconds = 60,
+            maxListedPlayers = 10,
+            onlineColor = 0x22C55E,
+            offlineColor = 0xEF4444,
+            updateBotPresence = true,
+        )
+        val at = Instant.ofEpochSecond(1_700_003_600L)
+        val online = ServerSnapshot(
+            online = true,
+            onlineCount = 0,
+            maxPlayers = 20,
+            serverVersion = "Paper 26.3",
+            playerNames = emptyList(),
+            updatedAt = Instant.ofEpochSecond(1_700_000_000L),
+        )
+
+        assertNull(parseRestartInfo(emptyMap<String, Any?>()))
+        assertNull(parseRestartInfo(mapOf("state" to "unknown")))
+        assertEquals(RestartInfo(RestartState.COUNTDOWN, at), parseRestartInfo(mapOf("state" to "countdown", "time" to at)))
+
+        fun restartField(state: RestartState) =
+            buildStatusEmbed(online.copy(restart = RestartInfo(state, at)), settings, texts).fields.single { it.name == "Restart" }
+
+        assertEquals("<t:1700003600:f> (<t:1700003600:R>)", restartField(RestartState.SCHEDULED).value)
+        assertEquals("Czeka, aż serwer będzie pusty", restartField(RestartState.WAITING).value)
+        assertEquals("⏳ Odliczanie, restart <t:1700003600:R>", restartField(RestartState.COUNTDOWN).value)
+        assertEquals(6, buildStatusEmbed(online, settings, texts).fields.size)
+
+        val restarting = online.copy(online = false, restart = RestartInfo(RestartState.RESTARTING, null))
+        val restartingEmbed = buildStatusEmbed(restarting, settings, texts)
+        assertEquals(DEFAULT_RESTARTING_COLOR, restartingEmbed.colorRaw)
+        assertEquals("🟠 **Restart** · Zaktualowano <t:1700000000:R>", restartingEmbed.description)
+        assertEquals("*Serwer się restartuje*", restartingEmbed.fields.last().value)
+        assertTrue(restartingEmbed.fields.none { it.name == "Restart" })
+
+        val plannedButStopped = online.copy(online = false, restart = RestartInfo(RestartState.SCHEDULED, at))
+        assertEquals(0xEF4444, buildStatusEmbed(plannedButStopped, settings, texts).colorRaw)
+    }
 }

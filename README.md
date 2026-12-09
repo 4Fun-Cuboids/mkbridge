@@ -2,7 +2,7 @@
 
 > **Vibe warning:** This plugin was vibe-coded. I have not reviewed the code and take no responsibility for any bugs, data loss, or issues caused by running it. Use at your own risk.
 
-PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automatically updates a live server status embed (player count, server version, server uptime, in-game time and day, world age, online player list, and an online player head grid thumbnail) syncs chat both ways with `dChat` in a chosen Discord channel, and links Minecraft accounts to Discord accounts (optional role and nickname sync).
+PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automatically updates a live server status embed (player count, server version, server uptime, in-game time and day, world age, online player list, and an online player head grid thumbnail) syncs chat both ways with `dChat` in a chosen Discord channel, and links Minecraft accounts to Discord accounts (optional role and nickname sync). With `MkMaint` installed, the embed also shows a planned restart, its countdown, and a restart state instead of offline.
 
 ## Discord Setup
 

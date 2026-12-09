@@ -14,6 +14,7 @@ internal const val DEFAULT_MAX_LISTED_PLAYERS = 30
 internal const val MAX_LISTED_PLAYERS_LIMIT = 500
 internal const val DEFAULT_ONLINE_COLOR = 0x22C55E
 internal const val DEFAULT_OFFLINE_COLOR = 0xEF4444
+internal const val DEFAULT_RESTARTING_COLOR = 0xF59E0B
 
 data class BridgeSettings(
     val botToken: String,
@@ -25,6 +26,7 @@ data class BridgeSettings(
     val onlineColor: Int,
     val offlineColor: Int,
     val updateBotPresence: Boolean,
+    val restartingColor: Int = DEFAULT_RESTARTING_COLOR,
     val worldName: String? = null,
     val headCacheSize: Int = DEFAULT_HEAD_CACHE_SIZE,
     val chatChannelId: Long? = null,
@@ -88,6 +90,7 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
 
     val onlineColor = parseHexColor(config.getString("status.colors.online"), DEFAULT_ONLINE_COLOR)
     val offlineColor = parseHexColor(config.getString("status.colors.offline"), DEFAULT_OFFLINE_COLOR)
+    val restartingColor = parseHexColor(config.getString("status.colors.restarting"), DEFAULT_RESTARTING_COLOR)
     val updateBotPresence = config.getBoolean("status.update-bot-presence", true)
     // `role-id` is the single-role key from before multiple link roles were supported.
     val linkRoleIds = config.getList("link.role-ids")?.mapNotNull(::parseSnowflake)?.distinct()
@@ -104,6 +107,7 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
         onlineColor = onlineColor,
         offlineColor = offlineColor,
         updateBotPresence = updateBotPresence,
+        restartingColor = restartingColor,
         worldName = worldName,
         headCacheSize = headCacheSize,
         chatChannelId = chatChannelId,

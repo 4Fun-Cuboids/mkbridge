@@ -34,6 +34,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.function.BiConsumer
 import java.util.function.Consumer
 import java.util.function.Function
+import java.util.function.Supplier
 
 private val MINI_MESSAGE: MiniMessage = MiniMessage.miniMessage()
 private const val JOIN_QUIT_DEBOUNCE_TICKS = 20L
@@ -118,6 +119,11 @@ internal fun findDChatInbound(services: ServicesManager): BiConsumer<Any, String
     services.getRegistrations(BiConsumer::class.java)
         .firstOrNull { it.plugin.name.equals("dChat", ignoreCase = true) }
         ?.provider as? BiConsumer<Any, String>
+
+internal fun findMkMaintRestart(services: ServicesManager): RestartInfo? =
+    services.getRegistrations(Supplier::class.java)
+        .firstOrNull { it.plugin.name.equals("MkMaint", ignoreCase = true) }
+        ?.let { parseRestartInfo(it.provider.get()) }
 
 internal fun discordAuthorComponent(author: String, linkedPlayer: String?, hoverTemplate: String): Component {
     val name = Component.text(author)
@@ -487,6 +493,7 @@ class MkBridgePlugin : JavaPlugin(), Listener {
             uptimeSeconds = uptimeSeconds,
             worldTime = worldTime,
             players = playerInfos,
+            restart = findMkMaintRestart(server.servicesManager),
         )
     }
 

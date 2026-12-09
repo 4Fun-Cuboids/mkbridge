@@ -19,6 +19,19 @@ data class WorldTimeSnapshot(
     val thundering: Boolean = false,
 )
 
+enum class RestartState { SCHEDULED, WAITING, COUNTDOWN, RESTARTING }
+
+/** Restart planned by MkMaint; [time] is the planned time or, during the countdown, its end. */
+data class RestartInfo(val state: RestartState, val time: Instant?)
+
+/** Reads MkMaint's restart payload: "state" (scheduled, waiting, countdown, restarting) and "time" (Instant). */
+internal fun parseRestartInfo(payload: Any?): RestartInfo? {
+    val map = payload as? Map<*, *> ?: return null
+    val name = map["state"] as? String ?: return null
+    val state = RestartState.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
+    return RestartInfo(state, map["time"] as? Instant)
+}
+
 data class ServerSnapshot(
     val online: Boolean,
     val onlineCount: Int,
@@ -29,6 +42,7 @@ data class ServerSnapshot(
     val uptimeSeconds: Long = 0L,
     val worldTime: WorldTimeSnapshot? = null,
     val players: List<PlayerInfo> = emptyList(),
+    val restart: RestartInfo? = null,
 )
 
 data class DiscordTexts(
@@ -55,6 +69,12 @@ data class DiscordTexts(
     val cmdRefreshSuccess: String,
     val cmdRefreshNotSet: String,
     val cmdRefreshFailed: String,
+    val embedRestarting: String = "🟠 **Restart** · Zaktualowano <timestamp>",
+    val fieldRestart: String = "Restart",
+    val restartScheduled: String = "<time> (<relative>)",
+    val restartWaiting: String = "Czeka, aż serwer będzie pusty",
+    val restartCountdown: String = "⏳ Odliczanie, restart <relative>",
+    val playersRestarting: String = "*Serwer się restartuje*",
     val cmdChatSetupSuccess: String = "✅ Ustawiono kanał czatu serwera na <#<channel_id>>.",
     val cmdChatSetupInvalidChannel: String = "❌ Wybrany kanał nie obsługuje wiadomości tekstowych.",
     val cmdChatRemoveSuccess: String = "✅ Wyłączono przekazywanie czatu na Discord.",
@@ -88,6 +108,12 @@ data class DiscordTexts(
             playersOffline = yaml.getString("discord-players-offline") ?: "*Serwer jest wyłączony*",
             playersMore = yaml.getString("discord-players-more") ?: "… (+<count> więcej)",
             presenceOnline = yaml.getString("discord-presence-online") ?: "Gracze: <online>/<max>",
+            embedRestarting = yaml.getString("discord-embed-restarting") ?: "🟠 **Restart** · Zaktualowano <timestamp>",
+            fieldRestart = yaml.getString("discord-field-restart") ?: "Restart",
+            restartScheduled = yaml.getString("discord-restart-scheduled") ?: "<time> (<relative>)",
+            restartWaiting = yaml.getString("discord-restart-waiting") ?: "Czeka, aż serwer będzie pusty",
+            restartCountdown = yaml.getString("discord-restart-countdown") ?: "⏳ Odliczanie, restart <relative>",
+            playersRestarting = yaml.getString("discord-players-restarting") ?: "*Serwer się restartuje*",
             cmdSetupSuccess = yaml.getString("discord-cmd-setup-success")
                 ?: "✅ Ustawiono kanał statusu serwera na <#<channel_id>>.",
             cmdSetupNoPerms = yaml.getString("discord-cmd-setup-no-perms")
@@ -257,7 +283,13 @@ internal fun buildStatusEmbed(
     texts: DiscordTexts,
     thumbnailUrl: String? = null,
 ): MessageEmbed {
-    val descriptionTemplate = if (snapshot.online) texts.embedOnline else texts.embedOffline
+    val restart = snapshot.restart
+    val restarting = restart?.state == RestartState.RESTARTING
+    val descriptionTemplate = when {
+        restarting -> texts.embedRestarting
+        snapshot.online -> texts.embedOnline
+        else -> texts.embedOffline
+    }
     val description = formatDiscordTemplate(
         descriptionTemplate,
         "timestamp" to formatRelativeTimestamp(snapshot.updatedAt),
@@ -273,14 +305,20 @@ internal fun buildStatusEmbed(
         ?.take(MessageEmbed.VALUE_MAX_LENGTH)
         ?: unavailable
     val worldAgeValue = snapshot.worldTime?.let(::formatWorldAge) ?: unavailable
-    val playerListValue = if (snapshot.online) {
-        formatPlayerList(snapshot.playerNames, settings.maxListedPlayers, texts.playersEmpty, texts.playersMore)
-    } else {
-        texts.playersOffline.take(MessageEmbed.VALUE_MAX_LENGTH)
+    val playerListValue = when {
+        restarting -> texts.playersRestarting.take(MessageEmbed.VALUE_MAX_LENGTH)
+        snapshot.online -> formatPlayerList(snapshot.playerNames, settings.maxListedPlayers, texts.playersEmpty, texts.playersMore)
+        else -> texts.playersOffline.take(MessageEmbed.VALUE_MAX_LENGTH)
+    }
+    val restartValue = if (snapshot.online && restart != null) formatRestart(restart, texts) else null
+    val color = when {
+        restarting -> settings.restartingColor
+        snapshot.online -> settings.onlineColor
+        else -> settings.offlineColor
     }
 
     return EmbedBuilder()
-        .setColor(if (snapshot.online) settings.onlineColor else settings.offlineColor)
+        .setColor(color)
         .setTitle(settings.serverName.take(MessageEmbed.TITLE_MAX_LENGTH))
         .setDescription(description)
         .apply {
@@ -293,6 +331,11 @@ internal fun buildStatusEmbed(
         .addField(texts.fieldUptime.ifBlank { "Uptime" }.take(MessageEmbed.TITLE_MAX_LENGTH), uptimeValue, true)
         .addField(texts.fieldGameTime.ifBlank { "Czas w grze" }.take(MessageEmbed.TITLE_MAX_LENGTH), gameTimeValue, true)
         .addField(texts.fieldWorldAge.ifBlank { "Wiek świata" }.take(MessageEmbed.TITLE_MAX_LENGTH), worldAgeValue, true)
+        .apply {
+            if (!restartValue.isNullOrBlank()) {
+                addField(texts.fieldRestart.ifBlank { "Restart" }.take(MessageEmbed.TITLE_MAX_LENGTH), restartValue, false)
+            }
+        }
         .addField(
             texts.fieldPlayerList.ifBlank { "Lista graczy" }.take(MessageEmbed.TITLE_MAX_LENGTH),
             playerListValue,
@@ -300,6 +343,21 @@ internal fun buildStatusEmbed(
         )
         .setTimestamp(snapshot.updatedAt)
         .build()
+}
+
+internal fun formatRestart(restart: RestartInfo, texts: DiscordTexts): String? {
+    val template = when (restart.state) {
+        RestartState.SCHEDULED -> texts.restartScheduled
+        RestartState.WAITING -> texts.restartWaiting
+        RestartState.COUNTDOWN -> texts.restartCountdown
+        RestartState.RESTARTING -> return null
+    }
+    val epoch = restart.time?.epochSecond
+    return formatDiscordTemplate(
+        template,
+        "time" to (epoch?.let { "<t:$it:f>" } ?: ""),
+        "relative" to (epoch?.let { "<t:$it:R>" } ?: ""),
+    ).take(MessageEmbed.VALUE_MAX_LENGTH)
 }
 
 internal fun formatBotPresence(snapshot: ServerSnapshot, texts: DiscordTexts): String =
