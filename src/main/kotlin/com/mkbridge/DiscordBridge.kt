@@ -356,25 +356,24 @@ class DiscordBridge(
             .addOptions(OptionData(OptionType.ROLE, "role", "Rola dla połączonych kont", false))
         val linkNicknameCmd = SubcommandData("nickname", "Włącz lub wyłącz ustawianie pseudonimu na nazwę z gry")
             .addOptions(OptionData(OptionType.BOOLEAN, "enabled", "Czy ustawiać pseudonim", true))
-        val linkUnlinkCmd = SubcommandData("unlink", "Odłącz konto Minecraft wybranego użytkownika")
-            .addOptions(OptionData(OptionType.USER, "user", "Użytkownik Discord", true))
 
         val linkGroup = SubcommandGroupData("link", "Konfiguracja łączenia kont Minecraft")
-            .addSubcommands(linkRoleCmd, linkNicknameCmd, linkUnlinkCmd)
+            .addSubcommands(linkRoleCmd, linkNicknameCmd)
+        val unlinkCmd = SubcommandData("unlink", "Odłącz konto Minecraft wybranego użytkownika")
+            .addOptions(OptionData(OptionType.USER, "user", "Użytkownik Discord", true))
 
         val rootCommand = Commands.slash("mkbridge", "Zarządzanie mostem MkBridge")
             .setContexts(InteractionContextType.GUILD)
             .setDefaultPermissions(DefaultMemberPermissions.enabledFor(Permission.MANAGE_SERVER))
             .addSubcommandGroups(statusGroup, chatGroup, linkGroup)
+            .addSubcommands(unlinkCmd)
         val linkCommand = Commands.slash("link", "Połącz konto Discord z kontem Minecraft")
             .setContexts(InteractionContextType.GUILD)
             .addOptions(
                 OptionData(OptionType.STRING, "code", "Kod z komendy /mkbridge link w grze", true)
                     .setMaxLength(16)
             )
-        val unlinkCommand = Commands.slash("unlink", "Odłącz konto Minecraft od swojego konta Discord")
-            .setContexts(InteractionContextType.GUILD)
-        val commands = listOf(rootCommand, linkCommand, unlinkCommand)
+        val commands = listOf(rootCommand, linkCommand)
 
         val configuredGuildId = settings.guildId
         if (configuredGuildId != null) {
@@ -800,20 +799,25 @@ class DiscordBridge(
         }
     }
 
-    private fun handleUnlinkCommand(event: SlashCommandInteractionEvent, discordId: Long, admin: Boolean) {
+    private fun handleUnlinkCommand(event: SlashCommandInteractionEvent) {
+        val discordId = event.getOption("user")?.asUser?.idLong ?: return
         val currentTexts = texts
         val link = links.unlinkDiscord(discordId)
         if (link == null) {
-            val reply = if (admin) currentTexts.cmdLinkUnlinkNotLinked else currentTexts.unlinkNotLinked
-            event.hook.editOriginal(formatDiscordTemplate(reply, "user_id" to discordId.toString())).queue()
+            event.hook.editOriginal(
+                formatDiscordTemplate(currentTexts.cmdUnlinkNotLinked, "user_id" to discordId.toString())
+            ).queue()
             return
         }
         onLinkChanged(link, false)
         executor.execute {
             revokeLinkPerksBlocking(link)
-            val reply = if (admin) currentTexts.cmdLinkUnlinkSuccess else currentTexts.unlinkSuccess
             event.hook.editOriginal(
-                formatDiscordTemplate(reply, "user_id" to discordId.toString(), "player" to link.playerName)
+                formatDiscordTemplate(
+                    currentTexts.cmdUnlinkSuccess,
+                    "user_id" to discordId.toString(),
+                    "player" to link.playerName,
+                )
             ).queue()
         }
     }
@@ -1014,32 +1018,25 @@ class DiscordBridge(
         }
 
         override fun onSlashCommandInteraction(event: SlashCommandInteractionEvent) {
-            if (event.name == "link" || event.name == "unlink") {
+            if (event.name == "link") {
                 event.deferReply(true).queue(
-                    {
-                        if (event.name == "link") {
-                            handleLinkCommand(event)
-                        } else {
-                            handleUnlinkCommand(event, event.user.idLong, admin = false)
-                        }
-                    },
+                    { handleLinkCommand(event) },
                     { err -> logger.warning("Nie udało się odpowiedzieć na interakcję Discord: ${err.message}") },
                 )
                 return
             }
             if (event.name != "mkbridge") return
             val group = event.subcommandGroup
-            if (group != "status" && group != "chat" && group != "link") return
+            val isUnlink = group == null && event.subcommandName == "unlink"
+            if (group != "status" && group != "chat" && group != "link" && !isUnlink) return
 
             event.deferReply(true).queue(
                 {
                     when (group) {
+                        null -> handleUnlinkCommand(event)
                         "link" -> when (event.subcommandName) {
                             "role" -> handleLinkRoleCommand(event)
                             "nickname" -> handleLinkNicknameCommand(event)
-                            "unlink" -> event.getOption("user")?.asUser?.let {
-                                handleUnlinkCommand(event, it.idLong, admin = true)
-                            }
                         }
                         "status" -> when (event.subcommandName) {
                             "setup" -> handleSetupCommand(event)

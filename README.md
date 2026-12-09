@@ -22,12 +22,11 @@ PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automaticall
 - `/mkbridge chat remove` — disable forwarding `dChat` messages to Discord.
 - `/mkbridge link role [role]` — set the role given to linked accounts (also moves already linked members); without `role`, stop giving one.
 - `/mkbridge link nickname <enabled>` — toggle setting linked members' nickname to their Minecraft name.
-- `/mkbridge link unlink <user>` — unlink a user's Minecraft account.
+- `/mkbridge unlink <user>` — unlink a user's Minecraft account (removes the link role and the synced nickname).
 
 ### Discord Slash Commands (everyone)
 
 - `/link <code>` — link your Discord account using the code from `/mkbridge link`; grants the link role and Minecraft nickname.
-- `/unlink` — unlink your Minecraft account (removes the link role and the synced nickname).
 
 ### Minecraft Commands
 
