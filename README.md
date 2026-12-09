@@ -20,7 +20,7 @@ PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automaticall
 - `/mkbridge status remove` — stop updating and delete the status embed.
 - `/mkbridge chat setup [channel]` — set the Discord channel receiving formatted public `dChat` messages.
 - `/mkbridge chat remove` — disable forwarding `dChat` messages to Discord.
-- `/mkbridge link role [role]` — set the role given to linked accounts (also moves already linked members); without `role`, stop giving one.
+- `/mkbridge link role <role>` — add a role given to linked accounts, or remove it if it is already one (also updates already linked members).
 - `/mkbridge link nickname <enabled>` — toggle setting linked members' nickname to their Minecraft name.
 - `/mkbridge unlink <user>` — unlink a user's Minecraft account (removes the link role and the synced nickname).
 
@@ -39,7 +39,7 @@ PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automaticall
 
 ## Configuration
 
-- `plugins/MkBridge/config.yml` — bot token, optional `guild-id`, target `status.channel-id`, `chat.channel-id`, `status.world` (default Overworld), `server-name`, refresh interval (default `3s`, min `3s`), `status.head-cache-size` (LRU head cache, default `128`), max listed players, embed colors, bot presence toggle, `link.role-id`, and `link.sync-nickname`.
+- `plugins/MkBridge/config.yml` — bot token, optional `guild-id`, target `status.channel-id`, `chat.channel-id`, `status.world` (default Overworld), `server-name`, refresh interval (default `3s`, min `3s`), `status.head-cache-size` (LRU head cache, default `128`), max listed players, embed colors, bot presence toggle, `link.role-ids`, and `link.sync-nickname`.
 - `plugins/MkBridge/messages.yml` — MiniMessage in-game messages and Discord embed/command texts (Polish by default).
 - `plugins/MkBridge/data.yml` — persisted Discord message ID for the status embed and linked accounts.
 

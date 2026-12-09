@@ -829,19 +829,24 @@ class MkBridgePluginTest {
         val configYaml = checkNotNull(javaClass.classLoader.getResourceAsStream("config.yml"))
             .bufferedReader(Charsets.UTF_8).use { YamlConfiguration.loadConfiguration(it) }
         val defaults = loadBridgeSettings(configYaml)
-        assertNull(defaults.linkRoleId)
+        assertEquals(emptyList<Long>(), defaults.linkRoleIds)
         assertTrue(defaults.syncNickname)
-        configYaml.set("link.role-id", "555666777888999000")
+        configYaml.set("link.role-ids", listOf("555666777888999000", "111222333444555666", "555666777888999000", "zla"))
         configYaml.set("link.sync-nickname", false)
         val custom = loadBridgeSettings(configYaml)
-        assertEquals(555666777888999000L, custom.linkRoleId)
+        assertEquals(listOf(555666777888999000L, 111222333444555666L), custom.linkRoleIds)
         assertFalse(custom.syncNickname)
+        val legacy = YamlConfiguration().apply { set("link.role-id", "555666777888999000") }
+        assertEquals(listOf(555666777888999000L), loadBridgeSettings(legacy).linkRoleIds, "old single role-id must still load")
 
         val messagesYaml = checkNotNull(javaClass.classLoader.getResourceAsStream("messages.yml"))
             .bufferedReader(Charsets.UTF_8).use { YamlConfiguration.loadConfiguration(it) }
         val texts = DiscordTexts.from(messagesYaml)
         assertEquals(texts, DiscordTexts.from(YamlConfiguration()), "Discord text fallbacks must match messages.yml")
-        assertEquals("✅ Połączone konta otrzymają rolę <@&42>.", formatDiscordTemplate(texts.cmdLinkRoleSet, "role_id" to "42"))
+        assertEquals(
+            "✅ Dodano rolę <@&42>. Role połączonych kont: <@&7> <@&42>",
+            formatDiscordTemplate(texts.cmdLinkRoleAdded, "role_id" to "42", "roles" to "<@&7> <@&42>"),
+        )
 
         val plain = PlainTextComponentSerializer.plainText()
         val codeLine = renderTemplate(

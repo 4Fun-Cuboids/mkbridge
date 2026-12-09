@@ -28,7 +28,7 @@ data class BridgeSettings(
     val worldName: String? = null,
     val headCacheSize: Int = DEFAULT_HEAD_CACHE_SIZE,
     val chatChannelId: Long? = null,
-    val linkRoleId: Long? = null,
+    val linkRoleIds: List<Long> = emptyList(),
     val syncNickname: Boolean = true,
 ) {
     val hasConfiguredToken: Boolean
@@ -89,7 +89,9 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
     val onlineColor = parseHexColor(config.getString("status.colors.online"), DEFAULT_ONLINE_COLOR)
     val offlineColor = parseHexColor(config.getString("status.colors.offline"), DEFAULT_OFFLINE_COLOR)
     val updateBotPresence = config.getBoolean("status.update-bot-presence", true)
-    val linkRoleId = parseSnowflake(config.get("link.role-id"))
+    // `role-id` is the single-role key from before multiple link roles were supported.
+    val linkRoleIds = config.getList("link.role-ids")?.mapNotNull(::parseSnowflake)?.distinct()
+        ?: listOfNotNull(parseSnowflake(config.get("link.role-id")))
     val syncNickname = config.getBoolean("link.sync-nickname", true)
 
     return BridgeSettings(
@@ -105,7 +107,7 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
         worldName = worldName,
         headCacheSize = headCacheSize,
         chatChannelId = chatChannelId,
-        linkRoleId = linkRoleId,
+        linkRoleIds = linkRoleIds,
         syncNickname = syncNickname,
     )
 }

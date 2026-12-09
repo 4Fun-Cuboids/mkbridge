@@ -351,12 +351,13 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         }
     }
 
-    private fun persistLinkSettings(roleId: Long?, syncNickname: Boolean) {
+    private fun persistLinkSettings(roleIds: List<Long>, syncNickname: Boolean) {
         runOnMainIfEnabled {
-            config.set("link.role-id", roleId?.toString() ?: "")
+            config.set("link.role-ids", roleIds.map(Long::toString))
+            config.set("link.role-id", null)
             config.set("link.sync-nickname", syncNickname)
             saveConfig()
-            settings = settings.copy(linkRoleId = roleId, syncNickname = syncNickname)
+            settings = settings.copy(linkRoleIds = roleIds, syncNickname = syncNickname)
         }
     }
 

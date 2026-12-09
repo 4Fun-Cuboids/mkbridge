@@ -64,8 +64,8 @@ data class DiscordTexts(
     val linkAlreadyLinked: String = "❌ Twoje konto jest już połączone z **<player>**. Odłącz je w grze komendą `/mkbridge unlink`.",
     val linkRoleFailed: String = "⚠️ Nie udało się nadać roli <@&<role_id>>. Bot potrzebuje uprawnienia Zarządzanie rolami i roli wyżej niż ona.",
     val linkNicknameFailed: String = "⚠️ Nie udało się zmienić pseudonimu. Bot potrzebuje uprawnienia Zarządzanie pseudonimami i nie może zmienić go właścicielowi ani osobom z wyższą rolą.",
-    val cmdLinkRoleSet: String = "✅ Połączone konta otrzymają rolę <@&<role_id>>.",
-    val cmdLinkRoleCleared: String = "✅ Połączone konta nie otrzymają już roli.",
+    val cmdLinkRoleAdded: String = "✅ Dodano rolę <@&<role_id>>. Role połączonych kont: <roles>",
+    val cmdLinkRoleRemoved: String = "✅ Usunięto rolę <@&<role_id>>. Role połączonych kont: <roles>",
     val cmdLinkRoleUnmanageable: String = "❌ Bot nie może nadawać roli <@&<role_id>>. Potrzebuje uprawnienia Zarządzanie rolami i roli wyżej niż ona.",
     val cmdLinkNicknameOn: String = "✅ Pseudonim połączonych kont będzie ustawiany na nazwę z gry.",
     val cmdLinkNicknameOff: String = "✅ Pseudonim połączonych kont nie będzie zmieniany.",
@@ -124,10 +124,10 @@ data class DiscordTexts(
                 ?: "⚠️ Nie udało się nadać roli <@&<role_id>>. Bot potrzebuje uprawnienia Zarządzanie rolami i roli wyżej niż ona.",
             linkNicknameFailed = yaml.getString("discord-link-nickname-failed")
                 ?: "⚠️ Nie udało się zmienić pseudonimu. Bot potrzebuje uprawnienia Zarządzanie pseudonimami i nie może zmienić go właścicielowi ani osobom z wyższą rolą.",
-            cmdLinkRoleSet = yaml.getString("discord-cmd-link-role-set")
-                ?: "✅ Połączone konta otrzymają rolę <@&<role_id>>.",
-            cmdLinkRoleCleared = yaml.getString("discord-cmd-link-role-cleared")
-                ?: "✅ Połączone konta nie otrzymają już roli.",
+            cmdLinkRoleAdded = yaml.getString("discord-cmd-link-role-added")
+                ?: "✅ Dodano rolę <@&<role_id>>. Role połączonych kont: <roles>",
+            cmdLinkRoleRemoved = yaml.getString("discord-cmd-link-role-removed")
+                ?: "✅ Usunięto rolę <@&<role_id>>. Role połączonych kont: <roles>",
             cmdLinkRoleUnmanageable = yaml.getString("discord-cmd-link-role-unmanageable")
                 ?: "❌ Bot nie może nadawać roli <@&<role_id>>. Potrzebuje uprawnienia Zarządzanie rolami i roli wyżej niż ona.",
             cmdLinkNicknameOn = yaml.getString("discord-cmd-link-nickname-on")

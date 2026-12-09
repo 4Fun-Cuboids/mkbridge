@@ -88,7 +88,7 @@ class DiscordBridge(
     private val onDiscordChatMessage: (author: String, message: String, linkedPlayer: String?) -> Unit = { _, _, _ -> },
     private val links: AccountLinks = AccountLinks(),
     private val onLinkChanged: (link: AccountLink, linked: Boolean) -> Unit = { _, _ -> },
-    private val onLinkSettingsChanged: (roleId: Long?, syncNickname: Boolean) -> Unit = { _, _ -> },
+    private val onLinkSettingsChanged: (roleIds: List<Long>, syncNickname: Boolean) -> Unit = { _, _ -> },
 ) {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "MkBridge-Discord").apply { isDaemon = true }
@@ -123,7 +123,7 @@ class DiscordBridge(
     private var currentChatChannelId: Long? = initialSettings.chatChannelId
 
     @Volatile
-    private var currentLinkRoleId: Long? = initialSettings.linkRoleId
+    private var currentLinkRoleIds: List<Long> = initialSettings.linkRoleIds
 
     @Volatile
     private var currentSyncNickname: Boolean = initialSettings.syncNickname
@@ -218,7 +218,7 @@ class DiscordBridge(
         } else if (currentMessageId == null && currentChannelId != null) {
             currentMessageId = binding.messageIdFor(currentChannelId!!)
         }
-        currentLinkRoleId = newSettings.linkRoleId
+        currentLinkRoleIds = newSettings.linkRoleIds
         currentSyncNickname = newSettings.syncNickname
         if (newSettings.chatChannelId != currentChatChannelId) {
             currentChatChannelId = newSettings.chatChannelId
@@ -352,8 +352,8 @@ class DiscordBridge(
         val chatGroup = SubcommandGroupData("chat", "Konfiguracja kanału czatu z gry")
             .addSubcommands(chatSetupCmd, chatRemoveCmd)
 
-        val linkRoleCmd = SubcommandData("role", "Ustaw rolę nadawaną po połączeniu konta (bez opcji: wyłącz)")
-            .addOptions(OptionData(OptionType.ROLE, "role", "Rola dla połączonych kont", false))
+        val linkRoleCmd = SubcommandData("role", "Dodaj lub usuń rolę nadawaną po połączeniu konta")
+            .addOptions(OptionData(OptionType.ROLE, "role", "Rola dla połączonych kont", true))
         val linkNicknameCmd = SubcommandData("nickname", "Włącz lub wyłącz ustawianie pseudonimu na nazwę z gry")
             .addOptions(OptionData(OptionType.BOOLEAN, "enabled", "Czy ustawiać pseudonim", true))
 
@@ -822,42 +822,45 @@ class DiscordBridge(
         }
     }
 
+    // Toggles the role: adds it to the link roles, or removes it when it is already one of them.
     private fun handleLinkRoleCommand(event: SlashCommandInteractionEvent) {
         val guild = event.guild ?: return
+        val role = event.getOption("role")?.asRole ?: return
         val currentTexts = texts
-        val role = event.getOption("role")?.asRole
-        if (role != null && !canAssignRole(guild, role.idLong)) {
+        val adding = role.idLong !in currentLinkRoleIds
+        if (adding && !canAssignRole(guild, role.idLong)) {
             event.hook.editOriginal(formatDiscordTemplate(currentTexts.cmdLinkRoleUnmanageable, "role_id" to role.id)).queue()
             return
         }
-        val previousRoleId = currentLinkRoleId
-        val newRoleId = role?.idLong
-        currentLinkRoleId = newRoleId
-        onLinkSettingsChanged(newRoleId, currentSyncNickname)
-        val reply = if (role == null) currentTexts.cmdLinkRoleCleared else formatDiscordTemplate(currentTexts.cmdLinkRoleSet, "role_id" to role.id)
-        event.hook.editOriginal(reply).queue()
-        if (previousRoleId != newRoleId) {
-            executor.execute { swapLinkRole(guild, previousRoleId, newRoleId) }
-        }
+        val roleIds = if (adding) currentLinkRoleIds + role.idLong else currentLinkRoleIds - role.idLong
+        currentLinkRoleIds = roleIds
+        onLinkSettingsChanged(roleIds, currentSyncNickname)
+        val rolesText = roleIds.joinToString(" ") { "<@&$it>" }.ifEmpty { currentTexts.valueUnavailable }
+        val template = if (adding) currentTexts.cmdLinkRoleAdded else currentTexts.cmdLinkRoleRemoved
+        event.hook.editOriginal(formatDiscordTemplate(template, "role_id" to role.id, "roles" to rolesText)).queue()
+        executor.execute { updateLinkedMembersRole(guild, role.idLong, adding) }
     }
 
     private fun handleLinkNicknameCommand(event: SlashCommandInteractionEvent) {
         val enabled = event.getOption("enabled")?.asBoolean ?: return
         currentSyncNickname = enabled
-        onLinkSettingsChanged(currentLinkRoleId, enabled)
+        onLinkSettingsChanged(currentLinkRoleIds, enabled)
         event.hook.editOriginal(if (enabled) texts.cmdLinkNicknameOn else texts.cmdLinkNicknameOff).queue()
     }
 
     // Moves already linked members from the old link role to the new one, so a role change applies to everyone.
-    private fun swapLinkRole(guild: Guild, oldRoleId: Long?, newRoleId: Long?) {
-        val oldRole = oldRoleId?.takeIf { canAssignRole(guild, it) }?.let(guild::getRoleById)
-        val newRole = newRoleId?.let(guild::getRoleById)
+    private fun updateLinkedMembersRole(guild: Guild, roleId: Long, add: Boolean) {
+        if (!canAssignRole(guild, roleId)) return
+        val role = guild.getRoleById(roleId) ?: return
         for (link in links.linksInGuild(guild.idLong)) {
             if (shuttingDown) return
             val member = retrieveMember(guild, link.discordId) ?: continue
             try {
-                if (oldRole != null) guild.removeRoleFromMember(member, oldRole).complete()
-                if (newRole != null) guild.addRoleToMember(member, newRole).complete()
+                if (add) {
+                    guild.addRoleToMember(member, role).complete()
+                } else {
+                    guild.removeRoleFromMember(member, role).complete()
+                }
             } catch (e: Exception) {
                 logger.warning("Nie udało się zmienić roli połączonego konta ${link.playerName}: ${e.message ?: e.javaClass.simpleName}")
             }
@@ -868,9 +871,8 @@ class DiscordBridge(
     private fun grantLinkPerksBlocking(link: AccountLink): List<String> {
         val guild = jda?.getGuildById(link.guildId) ?: return emptyList()
         val member = retrieveMember(guild, link.discordId) ?: return emptyList()
-        val warnings = ArrayList<String>(2)
-        val roleId = currentLinkRoleId
-        if (roleId != null) {
+        val warnings = ArrayList<String>()
+        for (roleId in currentLinkRoleIds) {
             val role = guild.getRoleById(roleId)
             val granted = role != null && canAssignRole(guild, roleId) && runCatching {
                 guild.addRoleToMember(member, role).complete()
@@ -890,10 +892,9 @@ class DiscordBridge(
         val guild = jda?.getGuildById(link.guildId) ?: return
         val member = retrieveMember(guild, link.discordId) ?: return
         try {
-            val roleId = currentLinkRoleId
-            val role = roleId?.let(guild::getRoleById)
-            if (role != null && canAssignRole(guild, role.idLong)) {
-                guild.removeRoleFromMember(member, role).complete()
+            for (roleId in currentLinkRoleIds) {
+                val role = guild.getRoleById(roleId) ?: continue
+                if (canAssignRole(guild, roleId)) guild.removeRoleFromMember(member, role).complete()
             }
             // Only clear a nickname we set; a nickname the member picked later stays.
             if (member.nickname == link.playerName && canRename(guild, member)) {
