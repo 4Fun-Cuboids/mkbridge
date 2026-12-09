@@ -889,12 +889,20 @@ class DiscordBridge(
     }
 
     private fun revokeLinkPerksBlocking(link: AccountLink) {
-        val guild = jda?.getGuildById(link.guildId) ?: return
-        val member = retrieveMember(guild, link.discordId) ?: return
+        val guild = jda?.getGuildById(link.guildId)
+        val member = guild?.let { retrieveMember(it, link.discordId) }
+        if (guild == null || member == null) {
+            logger.warning("Nie znaleziono konta Discord ${link.discordId} (${link.playerName}) na serwerze ${link.guildId}, role nie zostały odebrane.")
+            return
+        }
         try {
             for (roleId in currentLinkRoleIds) {
                 val role = guild.getRoleById(roleId) ?: continue
-                if (canAssignRole(guild, roleId)) guild.removeRoleFromMember(member, role).complete()
+                if (!canAssignRole(guild, roleId)) {
+                    logger.warning("Bot nie może odebrać roli ${role.name} kontu ${link.playerName} (brak Zarządzania rolami lub rola bota jest niżej).")
+                    continue
+                }
+                guild.removeRoleFromMember(member, role).complete()
             }
             // Only clear a nickname we set; a nickname the member picked later stays.
             if (member.nickname == link.playerName && canRename(guild, member)) {
