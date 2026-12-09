@@ -113,10 +113,17 @@ internal fun findDChatBus(services: ServicesManager): Function<Consumer<Map<Stri
         ?.provider as? Function<Consumer<Map<String, Any?>>, AutoCloseable>
 
 @Suppress("UNCHECKED_CAST")
-internal fun findDChatInbound(services: ServicesManager): BiConsumer<String, String>? =
+// dChat accepts the member as plain text or as a component (e.g. with a hover).
+internal fun findDChatInbound(services: ServicesManager): BiConsumer<Any, String>? =
     services.getRegistrations(BiConsumer::class.java)
         .firstOrNull { it.plugin.name.equals("dChat", ignoreCase = true) }
-        ?.provider as? BiConsumer<String, String>
+        ?.provider as? BiConsumer<Any, String>
+
+internal fun discordAuthorComponent(author: String, linkedPlayer: String?, hoverTemplate: String): Component {
+    val name = Component.text(author)
+    if (linkedPlayer == null) return name
+    return name.hoverEvent(renderTemplate(hoverTemplate, "", emptyMap(), "player" to linkedPlayer))
+}
 
 private fun isDChatBusRegistration(provider: RegisteredServiceProvider<*>): Boolean =
     provider.service == Function::class.java && provider.plugin.name.equals("dChat", ignoreCase = true)
@@ -346,19 +353,23 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         }
     }
 
-    private fun handleIncomingDiscordChat(author: String, message: String) {
+    private fun handleIncomingDiscordChat(author: String, message: String, linkedPlayer: String?) {
         runOnMainIfEnabled {
+            val authorComponent = discordAuthorComponent(
+                author,
+                linkedPlayer,
+                messages.getString("chat-discord-linked-hover") ?: "<player>",
+            )
             val inbound = findDChatInbound(server.servicesManager)
             if (inbound != null) {
-                inbound.accept(author, message)
+                inbound.accept(if (linkedPlayer != null) authorComponent else author, message)
             } else {
                 val template = messages.getString("chat-discord-incoming")
                     ?: "<aqua>DC:</aqua> <blue>[</blue><white><author></white><blue>]</blue><gray>:</gray> <white><message></white>"
                 val line = renderTemplate(
                     template,
                     messages.getString("prefix") ?: "",
-                    emptyMap(),
-                    "author" to author,
+                    mapOf("author" to authorComponent),
                     "message" to message,
                 )
                 server.sendMessage(line)

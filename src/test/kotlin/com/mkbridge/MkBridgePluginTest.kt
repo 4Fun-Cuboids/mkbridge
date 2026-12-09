@@ -788,6 +788,7 @@ class MkBridgePluginTest {
         val linked = links.redeem(typed, 11L, 99L) as LinkResult.Linked
         assertEquals(AccountLink(steve, "Steve", 11L, 99L), linked.link)
         assertEquals(linked.link, links.findByPlayer(steve))
+        assertEquals(linked.link, links.findByDiscord(11L))
         assertEquals(LinkResult.InvalidCode, links.redeem(code, 12L, 99L), "a code must work only once")
 
         val alexCode = links.issueCode(alex, "Alex")
@@ -852,5 +853,11 @@ class MkBridgePluginTest {
         )
         val rendered = plain.serialize(codeLine)
         assertTrue(rendered.contains("ABC234") && rendered.contains("5 min"), rendered)
+
+        val hoverTemplate = messagesYaml.getString("chat-discord-linked-hover")!!
+        assertNull(discordAuthorComponent("Maciek", null, hoverTemplate).hoverEvent())
+        val linkedAuthor = discordAuthorComponent("Maciek", "Steve", hoverTemplate)
+        assertEquals("Maciek", plain.serialize(linkedAuthor))
+        assertEquals("Konto w grze: Steve", plain.serialize(linkedAuthor.hoverEvent()!!.value() as Component))
     }
 }

@@ -24,6 +24,7 @@ link-success: "<prefix><green>Połączono konto z Discordem.</green>"
 link-removed-on-discord: "<prefix><gray>Twoje konto zostało odłączone od Discorda.</gray>"
 unlink-not-linked: "<prefix><gray>Twoje konto nie jest połączone z Discordem. Wpisz <white>/mkbridge link</white>, aby je połączyć.</gray>"
 unlink-success: "<prefix><green>Odłączono konto od Discorda.</green>"
+chat-discord-linked-hover: "<gray>Konto w grze: <white><player></white></gray>"
 chat-discord-incoming: "<aqua>DC:</aqua> <blue>[</blue><white><author></white><blue>]</blue><gray>:</gray> <white><message></white>"
 
 help-header: "<prefix><gradient:#5865F2:#38bdf8>MkBridge</gradient> <dark_gray>v<version></dark_gray>"

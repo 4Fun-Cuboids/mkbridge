@@ -85,7 +85,7 @@ class DiscordBridge(
     private val onBindingChanged: (channelId: Long?, binding: StatusMessageBinding?) -> Unit,
     private val onMessageIdChanged: (binding: StatusMessageBinding?) -> Unit,
     private val onChatChannelChanged: (channelId: Long?) -> Unit = {},
-    private val onDiscordChatMessage: (author: String, message: String) -> Unit = { _, _ -> },
+    private val onDiscordChatMessage: (author: String, message: String, linkedPlayer: String?) -> Unit = { _, _, _ -> },
     private val links: AccountLinks = AccountLinks(),
     private val onLinkChanged: (link: AccountLink, linked: Boolean) -> Unit = { _, _ -> },
     private val onLinkSettingsChanged: (roleId: Long?, syncNickname: Boolean) -> Unit = { _, _ -> },
@@ -1014,7 +1014,7 @@ class DiscordBridge(
             val author = sanitizeIncomingAuthor(event.member?.effectiveName ?: event.author.effectiveName)
             val attachments = event.message.attachments.mapNotNull { it.fileName.takeIf(String::isNotBlank) }
             val text = formatIncomingDiscordMessage(event.message.contentDisplay, attachments) ?: return
-            onDiscordChatMessage(author, text)
+            onDiscordChatMessage(author, text, links.findByDiscord(event.author.idLong)?.playerName)
         }
 
         override fun onSlashCommandInteraction(event: SlashCommandInteractionEvent) {

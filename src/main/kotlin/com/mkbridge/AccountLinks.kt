@@ -70,6 +70,9 @@ class AccountLinks(
     fun findByPlayer(playerId: UUID): AccountLink? = byPlayer[playerId]
 
     @Synchronized
+    fun findByDiscord(discordId: Long): AccountLink? = byDiscord[discordId]
+
+    @Synchronized
     fun unlinkPlayer(playerId: UUID): AccountLink? = byPlayer.remove(playerId)?.also { byDiscord.remove(it.discordId) }
 
     @Synchronized
