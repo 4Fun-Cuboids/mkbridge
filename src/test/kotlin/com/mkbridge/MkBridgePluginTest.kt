@@ -898,7 +898,9 @@ class MkBridgePluginTest {
             buildStatusEmbed(online.copy(restart = RestartInfo(state, at)), settings, texts).fields.single { it.name == "Restart" }
 
         assertEquals("<t:1700003600:f> (<t:1700003600:R>)", restartField(RestartState.SCHEDULED).value)
-        assertEquals("Czeka, aż serwer będzie pusty", restartField(RestartState.WAITING).value)
+        val soft = online.copy(restart = RestartInfo(RestartState.SOFT, null, "02:00–06:00"))
+        assertEquals("🌙 Gdy serwer będzie pusty, w godzinach 02:00–06:00", buildStatusEmbed(soft, settings, texts).fields.single { it.name == "Restart" }.value)
+        assertEquals(RestartInfo(RestartState.SOFT, null, "02:00–06:00"), parseRestartInfo(mapOf("state" to "soft", "window" to "02:00–06:00")))
         assertEquals("⏳ Odliczanie, restart <t:1700003600:R>", restartField(RestartState.COUNTDOWN).value)
         assertEquals(6, buildStatusEmbed(online, settings, texts).fields.size)
 

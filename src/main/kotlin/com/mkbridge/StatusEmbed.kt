@@ -19,17 +19,20 @@ data class WorldTimeSnapshot(
     val thundering: Boolean = false,
 )
 
-enum class RestartState { SCHEDULED, WAITING, COUNTDOWN, RESTARTING }
+enum class RestartState { SCHEDULED, COUNTDOWN, SOFT, RESTARTING }
 
-/** Restart planned by MkMaint; [time] is the planned time or, during the countdown, its end. */
-data class RestartInfo(val state: RestartState, val time: Instant?)
+/**
+ * Restart planned by MkMaint; [time] is the forced restart time or the countdown end,
+ * [window] the hours of a soft restart (one that waits for an empty server).
+ */
+data class RestartInfo(val state: RestartState, val time: Instant?, val window: String? = null)
 
-/** Reads MkMaint's restart payload: "state" (scheduled, waiting, countdown, restarting) and "time" (Instant). */
+/** Reads MkMaint's restart payload: "state" (scheduled, countdown, soft, restarting), "time" (Instant), "window". */
 internal fun parseRestartInfo(payload: Any?): RestartInfo? {
     val map = payload as? Map<*, *> ?: return null
     val name = map["state"] as? String ?: return null
     val state = RestartState.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
-    return RestartInfo(state, map["time"] as? Instant)
+    return RestartInfo(state, map["time"] as? Instant, map["window"] as? String)
 }
 
 data class ServerSnapshot(
@@ -72,7 +75,7 @@ data class DiscordTexts(
     val embedRestarting: String = "🟠 **Restart** · Zaktualowano <timestamp>",
     val fieldRestart: String = "Restart",
     val restartScheduled: String = "<time> (<relative>)",
-    val restartWaiting: String = "Czeka, aż serwer będzie pusty",
+    val restartSoft: String = "🌙 Gdy serwer będzie pusty, w godzinach <window>",
     val restartCountdown: String = "⏳ Odliczanie, restart <relative>",
     val playersRestarting: String = "*Serwer się restartuje*",
     val cmdChatSetupSuccess: String = "✅ Ustawiono kanał czatu serwera na <#<channel_id>>.",
@@ -111,7 +114,7 @@ data class DiscordTexts(
             embedRestarting = yaml.getString("discord-embed-restarting") ?: "🟠 **Restart** · Zaktualowano <timestamp>",
             fieldRestart = yaml.getString("discord-field-restart") ?: "Restart",
             restartScheduled = yaml.getString("discord-restart-scheduled") ?: "<time> (<relative>)",
-            restartWaiting = yaml.getString("discord-restart-waiting") ?: "Czeka, aż serwer będzie pusty",
+            restartSoft = yaml.getString("discord-restart-soft") ?: "🌙 Gdy serwer będzie pusty, w godzinach <window>",
             restartCountdown = yaml.getString("discord-restart-countdown") ?: "⏳ Odliczanie, restart <relative>",
             playersRestarting = yaml.getString("discord-players-restarting") ?: "*Serwer się restartuje*",
             cmdSetupSuccess = yaml.getString("discord-cmd-setup-success")
@@ -348,8 +351,8 @@ internal fun buildStatusEmbed(
 internal fun formatRestart(restart: RestartInfo, texts: DiscordTexts): String? {
     val template = when (restart.state) {
         RestartState.SCHEDULED -> texts.restartScheduled
-        RestartState.WAITING -> texts.restartWaiting
         RestartState.COUNTDOWN -> texts.restartCountdown
+        RestartState.SOFT -> texts.restartSoft
         RestartState.RESTARTING -> return null
     }
     val epoch = restart.time?.epochSecond
@@ -357,6 +360,7 @@ internal fun formatRestart(restart: RestartInfo, texts: DiscordTexts): String? {
         template,
         "time" to (epoch?.let { "<t:$it:f>" } ?: ""),
         "relative" to (epoch?.let { "<t:$it:R>" } ?: ""),
+        "window" to (restart.window ?: ""),
     ).take(MessageEmbed.VALUE_MAX_LENGTH)
 }
 
