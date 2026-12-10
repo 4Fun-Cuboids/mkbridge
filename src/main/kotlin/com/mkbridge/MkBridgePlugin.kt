@@ -68,6 +68,10 @@ internal fun formatDiscordChatLine(payload: Map<*, *>): String? {
     }
 }
 
+// A blank template turns the line off; underscores in names would otherwise turn into Discord italics.
+internal fun formatPresenceLine(template: String, playerName: String): String? =
+    if (template.isBlank()) null else formatDiscordTemplate(template, "player" to playerName.replace("_", "\\_"))
+
 internal fun sanitizeIncomingAuthor(raw: String): String {
     val cleaned = buildString(raw.length) {
         for (ch in raw) {
@@ -231,6 +235,10 @@ class MkBridgePlugin : JavaPlugin(), Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     fun onPlayerJoin(event: PlayerJoinEvent) {
         scheduleDebouncedUpdate()
+        // A null join message means another plugin hid the join (e.g. vanish), so Discord should not see it either.
+        if (event.joinMessage() != null) {
+            sendPresenceLine(discordTexts.chatJoin, event.player.name)
+        }
         val renamed = links.updatePlayerName(event.player.uniqueId, event.player.name) ?: return
         persistLinks()
         bridge?.grantLinkPerks(renamed)
@@ -239,6 +247,14 @@ class MkBridgePlugin : JavaPlugin(), Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     fun onPlayerQuit(event: PlayerQuitEvent) {
         scheduleDebouncedUpdate()
+        if (event.quitMessage() != null) {
+            sendPresenceLine(discordTexts.chatQuit, event.player.name)
+        }
+    }
+
+    private fun sendPresenceLine(template: String, playerName: String) {
+        val line = formatPresenceLine(template, playerName) ?: return
+        bridge?.sendChatMessage(line)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

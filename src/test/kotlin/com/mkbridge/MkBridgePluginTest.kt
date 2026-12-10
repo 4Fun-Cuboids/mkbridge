@@ -847,6 +847,9 @@ class MkBridgePluginTest {
             "✅ Dodano rolę <@&42>. Role połączonych kont: <@&7> <@&42>",
             formatDiscordTemplate(texts.cmdLinkRoleAdded, "role_id" to "42", "roles" to "<@&7> <@&42>"),
         )
+        assertEquals("📥 **Steve** dołączył(a) do gry", formatPresenceLine(texts.chatJoin, "Steve"))
+        assertEquals("📤 **\\_Ala\\_Kot\\_** wyszedł(-ła) z gry", formatPresenceLine(texts.chatQuit, "_Ala_Kot_"))
+        assertNull(formatPresenceLine(" ", "Steve"), "a blank template must turn the line off")
 
         val plain = PlainTextComponentSerializer.plainText()
         val codeLine = renderTemplate(

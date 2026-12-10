@@ -88,6 +88,8 @@ data class DiscordTexts(
     val restartCountdown: String = "⏳ Odliczanie, restart <relative>",
     val playersRestarting: String = "*Serwer się restartuje*",
     val restartReason: String = "Powód: <reason>",
+    val chatJoin: String = "📥 **<player>** dołączył(a) do gry",
+    val chatQuit: String = "📤 **<player>** wyszedł(-ła) z gry",
     val cmdChatSetupSuccess: String = "✅ Ustawiono kanał czatu serwera na <#<channel_id>>.",
     val cmdChatSetupInvalidChannel: String = "❌ Wybrany kanał nie obsługuje wiadomości tekstowych.",
     val cmdChatRemoveSuccess: String = "✅ Wyłączono przekazywanie czatu na Discord.",
@@ -128,6 +130,8 @@ data class DiscordTexts(
             restartCountdown = yaml.getString("discord-restart-countdown") ?: "⏳ Odliczanie, restart <relative>",
             playersRestarting = yaml.getString("discord-players-restarting") ?: "*Serwer się restartuje*",
             restartReason = yaml.getString("discord-restart-reason") ?: "Powód: <reason>",
+            chatJoin = yaml.getString("discord-chat-join") ?: "📥 **<player>** dołączył(a) do gry",
+            chatQuit = yaml.getString("discord-chat-quit") ?: "📤 **<player>** wyszedł(-ła) z gry",
             cmdSetupSuccess = yaml.getString("discord-cmd-setup-success")
                 ?: "✅ Ustawiono kanał statusu serwera na <#<channel_id>>.",
             cmdSetupNoPerms = yaml.getString("discord-cmd-setup-no-perms")

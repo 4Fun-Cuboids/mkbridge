@@ -61,6 +61,8 @@ discord-players-offline: "*Serwer jest wyłączony*"
 discord-players-restarting: "*Serwer się restartuje*"
 discord-players-more: "… (+<count> więcej)"
 discord-presence-online: "Gracze: <online>/<max>"
+discord-chat-join: "📥 **<player>** dołączył(a) do gry"
+discord-chat-quit: "📤 **<player>** wyszedł(-ła) z gry"
 
 discord-cmd-setup-success: "✅ Ustawiono kanał statusu serwera na <#<channel_id>>."
 discord-cmd-setup-no-perms: "❌ Bot nie ma wymaganych uprawnień na kanale <#<channel_id>> (<permissions>)."
