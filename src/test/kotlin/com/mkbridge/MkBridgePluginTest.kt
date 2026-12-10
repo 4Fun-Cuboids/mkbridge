@@ -911,6 +911,15 @@ class MkBridgePluginTest {
         assertEquals("*Serwer się restartuje*", restartingEmbed.fields.last().value)
         assertTrue(restartingEmbed.fields.none { it.name == "Restart" })
 
+        val withReason = online.copy(restart = RestartInfo(RestartState.SCHEDULED, at, reason = "nowa wersja @everyone"))
+        assertEquals(
+            "<t:1700003600:f> (<t:1700003600:R>)\nPowód: nowa wersja @\u200Beveryone",
+            buildStatusEmbed(withReason, settings, texts).fields.single { it.name == "Restart" }.value,
+        )
+        val restartingWithReason = restarting.copy(restart = RestartInfo(RestartState.RESTARTING, null, reason = "nowa wersja"))
+        assertEquals("Powód: nowa wersja", buildStatusEmbed(restartingWithReason, settings, texts).fields.single { it.name == "Restart" }.value)
+        assertEquals("nowa wersja", parseRestartInfo(mapOf("state" to "restarting", "reason" to "nowa wersja"))?.reason)
+
         val plannedButStopped = online.copy(online = false, restart = RestartInfo(RestartState.SCHEDULED, at))
         assertEquals(0xEF4444, buildStatusEmbed(plannedButStopped, settings, texts).colorRaw)
     }

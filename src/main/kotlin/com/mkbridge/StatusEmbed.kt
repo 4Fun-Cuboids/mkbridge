@@ -25,14 +25,23 @@ enum class RestartState { SCHEDULED, COUNTDOWN, SOFT, RESTARTING }
  * Restart planned by MkMaint; [time] is the forced restart time or the countdown end,
  * [window] the hours of a soft restart (one that waits for an empty server).
  */
-data class RestartInfo(val state: RestartState, val time: Instant?, val window: String? = null)
+data class RestartInfo(
+    val state: RestartState,
+    val time: Instant?,
+    val window: String? = null,
+    val reason: String? = null,
+)
 
-/** Reads MkMaint's restart payload: "state" (scheduled, countdown, soft, restarting), "time" (Instant), "window". */
+/**
+ * Reads MkMaint's restart payload: "state" (scheduled, countdown, soft, restarting), "time" (Instant), "window"
+ * and "reason".
+ */
 internal fun parseRestartInfo(payload: Any?): RestartInfo? {
     val map = payload as? Map<*, *> ?: return null
     val name = map["state"] as? String ?: return null
     val state = RestartState.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: return null
-    return RestartInfo(state, map["time"] as? Instant, map["window"] as? String)
+    val reason = (map["reason"] as? String)?.takeIf { it.isNotBlank() }
+    return RestartInfo(state, map["time"] as? Instant, map["window"] as? String, reason)
 }
 
 data class ServerSnapshot(
@@ -78,6 +87,7 @@ data class DiscordTexts(
     val restartSoft: String = "🌙 Gdy serwer będzie pusty, w godzinach <window>",
     val restartCountdown: String = "⏳ Odliczanie, restart <relative>",
     val playersRestarting: String = "*Serwer się restartuje*",
+    val restartReason: String = "Powód: <reason>",
     val cmdChatSetupSuccess: String = "✅ Ustawiono kanał czatu serwera na <#<channel_id>>.",
     val cmdChatSetupInvalidChannel: String = "❌ Wybrany kanał nie obsługuje wiadomości tekstowych.",
     val cmdChatRemoveSuccess: String = "✅ Wyłączono przekazywanie czatu na Discord.",
@@ -117,6 +127,7 @@ data class DiscordTexts(
             restartSoft = yaml.getString("discord-restart-soft") ?: "🌙 Gdy serwer będzie pusty, w godzinach <window>",
             restartCountdown = yaml.getString("discord-restart-countdown") ?: "⏳ Odliczanie, restart <relative>",
             playersRestarting = yaml.getString("discord-players-restarting") ?: "*Serwer się restartuje*",
+            restartReason = yaml.getString("discord-restart-reason") ?: "Powód: <reason>",
             cmdSetupSuccess = yaml.getString("discord-cmd-setup-success")
                 ?: "✅ Ustawiono kanał statusu serwera na <#<channel_id>>.",
             cmdSetupNoPerms = yaml.getString("discord-cmd-setup-no-perms")
@@ -313,7 +324,7 @@ internal fun buildStatusEmbed(
         snapshot.online -> formatPlayerList(snapshot.playerNames, settings.maxListedPlayers, texts.playersEmpty, texts.playersMore)
         else -> texts.playersOffline.take(MessageEmbed.VALUE_MAX_LENGTH)
     }
-    val restartValue = if (snapshot.online && restart != null) formatRestart(restart, texts) else null
+    val restartValue = if (restart != null && (snapshot.online || restarting)) formatRestart(restart, texts) else null
     val color = when {
         restarting -> settings.restartingColor
         snapshot.online -> settings.onlineColor
@@ -353,15 +364,21 @@ internal fun formatRestart(restart: RestartInfo, texts: DiscordTexts): String? {
         RestartState.SCHEDULED -> texts.restartScheduled
         RestartState.COUNTDOWN -> texts.restartCountdown
         RestartState.SOFT -> texts.restartSoft
-        RestartState.RESTARTING -> return null
+        RestartState.RESTARTING -> null
     }
     val epoch = restart.time?.epochSecond
-    return formatDiscordTemplate(
-        template,
-        "time" to (epoch?.let { "<t:$it:f>" } ?: ""),
-        "relative" to (epoch?.let { "<t:$it:R>" } ?: ""),
-        "window" to (restart.window ?: ""),
-    ).take(MessageEmbed.VALUE_MAX_LENGTH)
+    val lines = listOfNotNull(
+        template?.let {
+            formatDiscordTemplate(
+                it,
+                "time" to (epoch?.let { "<t:$it:f>" } ?: ""),
+                "relative" to (epoch?.let { "<t:$it:R>" } ?: ""),
+                "window" to (restart.window ?: ""),
+            )
+        },
+        restart.reason?.let { formatDiscordTemplate(texts.restartReason, "reason" to neutralizeDiscordMentions(it)) },
+    )
+    return lines.joinToString("\n").ifBlank { null }?.take(MessageEmbed.VALUE_MAX_LENGTH)
 }
 
 internal fun formatBotPresence(snapshot: ServerSnapshot, texts: DiscordTexts): String =
