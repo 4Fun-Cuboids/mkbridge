@@ -1,0 +1,4 @@
+[submodule "agentrules"]
+	path = agentrules
+	url = ../agentrules.git
+	branch = main
