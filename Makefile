@@ -3,7 +3,8 @@ PLUGINS_DIR := $(SERVER_DIR)/plugins
 PAPER_JAR := $(SERVER_DIR)/paper.jar
 VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts)
 BUILT_JAR := build/libs/MkBridge-$(VERSION).jar
-SERVER_PLUGIN := $(PLUGINS_DIR)/MkBridge-$(VERSION).jar
+# mkdevserver sets this to where it wants the jar.
+SERVER_PLUGIN ?= $(PLUGINS_DIR)/MkBridge-$(VERSION).jar
 SERVER_PID := $(SERVER_DIR)/server.pid
 
 .PHONY: build server stop clean
