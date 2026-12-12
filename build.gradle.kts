@@ -52,15 +52,3 @@ tasks.test {
     useJUnitPlatform()
     systemProperty("java.awt.headless", "true")
 }
-
-val devSourceSet = sourceSets.create("dev")
-configurations.named(devSourceSet.compileOnlyConfigurationName) {
-    extendsFrom(configurations.compileOnly.get())
-    extendsFrom(configurations.implementation.get())
-}
-
-tasks.register<Jar>("devJar") {
-    archiveBaseName.set("DevAutoOp")
-    archiveVersion.set("")
-    from(devSourceSet.output)
-}

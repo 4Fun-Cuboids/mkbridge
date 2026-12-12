@@ -1,7 +1,0 @@
-name: DevAutoOp
-version: '1.0.0'
-main: com.mkbridge.dev.DevAutoOpPlugin
-api-version: '26.3'
-description: Dev-only plugin that ops and sets Creative mode for every joining player.
-libraries:
-  - org.jetbrains.kotlin:kotlin-stdlib:${kotlinVersion}
