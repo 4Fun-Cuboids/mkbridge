@@ -39,6 +39,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.util.logging.Logger
 
 private val REQUIRED_CHANNEL_PERMISSIONS = EnumSet.of(
@@ -93,6 +94,7 @@ class DiscordBridge(
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "MkBridge-Discord").apply { isDaemon = true }
     }
+    private val pendingPublish = AtomicReference<Pair<ServerSnapshot, CompletableFuture<Boolean>>?>(null)
 
     @Volatile
     private var settings: BridgeSettings = initialSettings
@@ -286,11 +288,19 @@ class DiscordBridge(
             result.complete(false)
             return result
         }
+        // While a publish is still queued, a newer snapshot replaces it, so a rate-limited Discord never builds a backlog.
+        val replaced = pendingPublish.getAndSet(snapshot to result)
+        if (replaced != null) {
+            result.thenAccept { replaced.second.complete(it) }
+            return result
+        }
         try {
             executor.execute {
-                result.complete(publishSnapshot(snapshot))
+                val (latest, latestResult) = pendingPublish.getAndSet(null) ?: return@execute
+                latestResult.complete(publishSnapshot(latest))
             }
         } catch (_: Exception) {
+            pendingPublish.set(null)
             result.complete(false)
         }
         return result
