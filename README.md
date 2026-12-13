@@ -54,4 +54,4 @@ make server  # sets up and starts a local Paper 26.3 dev server
 
 ## License
 
-[GNU GPL v3.0](LICENSE)
+[GNU AGPL v3.0 or later](LICENSE)
