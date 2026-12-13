@@ -36,11 +36,28 @@ import java.time.Duration
 import java.time.Instant
 import java.util.EnumSet
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import java.util.logging.Logger
+
+// Joins lines with newlines, starting a new message whenever the next line would not fit.
+internal fun joinChatLines(lines: List<String>, maxLength: Int): List<String> {
+    val messages = mutableListOf<String>()
+    val current = StringBuilder()
+    for (line in lines) {
+        if (current.isNotEmpty() && current.length + 1 + line.length > maxLength) {
+            messages += current.toString()
+            current.clear()
+        }
+        if (current.isNotEmpty()) current.append('\n')
+        current.append(line)
+    }
+    if (current.isNotEmpty()) messages += current.toString()
+    return messages
+}
 
 private val REQUIRED_CHANNEL_PERMISSIONS = EnumSet.of(
     Permission.VIEW_CHANNEL,
@@ -91,10 +108,14 @@ class DiscordBridge(
     private val onLinkChanged: (link: AccountLink, linked: Boolean) -> Unit = { _, _ -> },
     private val onLinkSettingsChanged: (roleIds: List<Long>, syncNickname: Boolean) -> Unit = { _, _ -> },
 ) {
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+    private val executor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "MkBridge-Discord").apply { isDaemon = true }
     }
     private val pendingPublish = AtomicReference<Pair<ServerSnapshot, CompletableFuture<Boolean>>?>(null)
+
+    // Only touched on the executor thread.
+    private val chatBuffer = mutableListOf<String>()
+    private var chatFlush: ScheduledFuture<*>? = null
 
     @Volatile
     private var settings: BridgeSettings = initialSettings
@@ -237,6 +258,33 @@ class DiscordBridge(
 
     fun sendChatMessage(content: String) {
         if (shuttingDown || state != ConnectionState.CONNECTED) return
+        val groupSeconds = settings.chatGroupSeconds
+        if (groupSeconds == 0) {
+            postChatMessage(content)
+            return
+        }
+        try {
+            executor.execute {
+                chatBuffer += content
+                if (chatFlush == null) {
+                    chatFlush = executor.schedule(::flushChatBuffer, groupSeconds.toLong(), TimeUnit.SECONDS)
+                }
+            }
+        } catch (_: Exception) {
+            // Executor already stopped during shutdown.
+        }
+    }
+
+    private fun flushChatBuffer() {
+        chatFlush = null
+        for (message in joinChatLines(chatBuffer, Message.MAX_CONTENT_LENGTH)) {
+            postChatMessage(message)
+        }
+        chatBuffer.clear()
+    }
+
+    private fun postChatMessage(content: String) {
+        if (state != ConnectionState.CONNECTED) return
         val api = jda ?: return
         val channelId = currentChatChannelId ?: return
         val channel = api.getChannelById(GuildMessageChannel::class.java, channelId)
@@ -311,6 +359,13 @@ class DiscordBridge(
         val activeJda = jda
         val channelId = currentChannelId
         val messageId = currentMessageId
+
+        try {
+            // Grouped chat lines must go out before JDA stops.
+            executor.submit(::flushChatBuffer).get(SHUTDOWN_EDIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        } catch (_: Exception) {
+            // Best-effort; never delay server stop beyond the bounded timeout.
+        }
 
         if (offlineSnapshot != null && activeJda != null && state == ConnectionState.CONNECTED && channelId != null && messageId != null) {
             try {

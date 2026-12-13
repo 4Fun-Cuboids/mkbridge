@@ -926,4 +926,10 @@ class MkBridgePluginTest {
         val plannedButStopped = online.copy(online = false, restart = RestartInfo(RestartState.SCHEDULED, at))
         assertEquals(0xEF4444, buildStatusEmbed(plannedButStopped, settings, texts).colorRaw)
     }
+
+    @Test
+    fun `joinChatLines packs lines into messages that fit`() {
+        assertEquals(emptyList<String>(), joinChatLines(emptyList(), 10))
+        assertEquals(listOf("ab\ncd", "efgh"), joinChatLines(listOf("ab", "cd", "efgh"), 6))
+    }
 }
