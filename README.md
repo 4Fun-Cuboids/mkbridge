@@ -39,7 +39,7 @@ PaperMC 26.3 plugin connecting Minecraft with Discord. Displays and automaticall
 
 ## Configuration
 
-- `plugins/MkBridge/config.yml` — bot token, optional `guild-id`, target `status.channel-id`, `chat.channel-id`, `status.world` (default Overworld), `server-name`, refresh interval (default `7s`, min `7s`), `status.head-cache-size` (LRU head cache, default `128`), max listed players, embed colors, bot presence toggle, `link.role-ids`, and `link.sync-nickname`.
+- `plugins/MkBridge/config.yml` — bot token, optional `guild-id`, target `status.channel-id`, `chat.channel-id`, `chat.group-seconds` (send chat lines from the last N seconds as one message, default `5`, `0` = off), `status.world` (default Overworld), `server-name`, refresh interval (default `7s`, min `7s`), `status.head-cache-size` (LRU head cache, default `128`), max listed players, embed colors, bot presence toggle, `link.role-ids`, and `link.sync-nickname`.
 - `plugins/MkBridge/messages.yml` — MiniMessage in-game messages and Discord embed/command texts (Polish by default).
 - `plugins/MkBridge/data.yml` — persisted Discord message ID for the status embed and linked accounts.
 

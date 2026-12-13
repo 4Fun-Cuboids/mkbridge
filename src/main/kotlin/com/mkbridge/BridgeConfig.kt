@@ -7,6 +7,7 @@ internal const val DEFAULT_SERVER_NAME = "Serwer Minecraft"
 internal const val DEFAULT_REFRESH_SECONDS = 7
 internal const val MIN_REFRESH_SECONDS = 7
 internal const val MAX_REFRESH_SECONDS = 86_400
+internal const val DEFAULT_CHAT_GROUP_SECONDS = 5
 internal const val DEFAULT_HEAD_CACHE_SIZE = 128
 internal const val MIN_HEAD_CACHE_SIZE = 16
 internal const val MAX_HEAD_CACHE_SIZE = 1024
@@ -30,6 +31,7 @@ data class BridgeSettings(
     val worldName: String? = null,
     val headCacheSize: Int = DEFAULT_HEAD_CACHE_SIZE,
     val chatChannelId: Long? = null,
+    val chatGroupSeconds: Int = DEFAULT_CHAT_GROUP_SECONDS,
     val linkRoleIds: List<Long> = emptyList(),
     val syncNickname: Boolean = true,
 ) {
@@ -92,6 +94,7 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
     val offlineColor = parseHexColor(config.getString("status.colors.offline"), DEFAULT_OFFLINE_COLOR)
     val restartingColor = parseHexColor(config.getString("status.colors.restarting"), DEFAULT_RESTARTING_COLOR)
     val updateBotPresence = config.getBoolean("status.update-bot-presence", true)
+    val chatGroupSeconds = config.getInt("chat.group-seconds", DEFAULT_CHAT_GROUP_SECONDS).coerceAtLeast(0)
     // `role-id` is the single-role key from before multiple link roles were supported.
     val linkRoleIds = config.getList("link.role-ids")?.mapNotNull(::parseSnowflake)?.distinct()
         ?: listOfNotNull(parseSnowflake(config.get("link.role-id")))
@@ -111,6 +114,7 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
         worldName = worldName,
         headCacheSize = headCacheSize,
         chatChannelId = chatChannelId,
+        chatGroupSeconds = chatGroupSeconds,
         linkRoleIds = linkRoleIds,
         syncNickname = syncNickname,
     )

@@ -32,6 +32,8 @@ status:
 # Kanał możesz ustawić tutaj lub na Discordzie komendą /mkbridge chat setup.
 chat:
   channel-id: ""
+  # Collect chat lines for this many seconds and send them as one message (0 = send each line right away)
+  group-seconds: 5
 
 # Łączenie kont Minecraft z Discordem (/mkbridge link w grze, /link na Discordzie).
 # Rolę i synchronizację pseudonimu możesz ustawić tutaj lub na Discordzie komendą /mkbridge link.
