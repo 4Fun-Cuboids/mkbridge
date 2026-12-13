@@ -4,8 +4,8 @@ import org.bukkit.configuration.ConfigurationSection
 
 internal const val TOKEN_PLACEHOLDER = "PUT_BOT_TOKEN_HERE"
 internal const val DEFAULT_SERVER_NAME = "Serwer Minecraft"
-internal const val DEFAULT_REFRESH_SECONDS = 3
-internal const val MIN_REFRESH_SECONDS = 3
+internal const val DEFAULT_REFRESH_SECONDS = 7
+internal const val MIN_REFRESH_SECONDS = 7
 internal const val MAX_REFRESH_SECONDS = 86_400
 internal const val DEFAULT_HEAD_CACHE_SIZE = 128
 internal const val MIN_HEAD_CACHE_SIZE = 16

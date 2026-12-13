@@ -36,7 +36,7 @@ class MkBridgePluginTest {
         assertNull(defaults.chatChannelId)
         assertNull(defaults.worldName)
         assertEquals("Serwer Minecraft", defaults.serverName)
-        assertEquals(3, defaults.refreshSeconds)
+        assertEquals(7, defaults.refreshSeconds)
         assertEquals(128, defaults.headCacheSize)
         assertEquals(30, defaults.maxListedPlayers)
         assertEquals(0x22C55E, defaults.onlineColor)
@@ -47,7 +47,7 @@ class MkBridgePluginTest {
         assertFalse(empty.hasConfiguredToken)
         assertNull(empty.chatChannelId)
         assertNull(empty.worldName)
-        assertEquals(3, empty.refreshSeconds)
+        assertEquals(7, empty.refreshSeconds)
         assertEquals(128, empty.headCacheSize)
         assertEquals(30, empty.maxListedPlayers)
 
