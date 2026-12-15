@@ -42,3 +42,12 @@ internal fun statusMessage(snapshot: ServerSnapshot): JsonObject = botMessage("s
         })
     }
 }
+
+internal fun chatMessage(line: String): JsonObject = botMessage("chat") {
+    addProperty("line", line)
+}
+
+// "join" or "quit"
+internal fun playerMessage(type: String, name: String): JsonObject = botMessage(type) {
+    addProperty("player", name)
+}

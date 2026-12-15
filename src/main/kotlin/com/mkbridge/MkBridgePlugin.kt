@@ -242,7 +242,7 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         scheduleDebouncedUpdate()
         // A null join message means another plugin hid the join (e.g. vanish), so Discord should not see it either.
         if (event.joinMessage() != null) {
-            sendPresenceLine(discordTexts.chatJoin, event.player.name)
+            bot?.send(playerMessage("join", event.player.name))
         }
         val renamed = links.updatePlayerName(event.player.uniqueId, event.player.name) ?: return
         persistLinks()
@@ -253,13 +253,8 @@ class MkBridgePlugin : JavaPlugin(), Listener {
     fun onPlayerQuit(event: PlayerQuitEvent) {
         scheduleDebouncedUpdate()
         if (event.quitMessage() != null) {
-            sendPresenceLine(discordTexts.chatQuit, event.player.name)
+            bot?.send(playerMessage("quit", event.player.name))
         }
-    }
-
-    private fun sendPresenceLine(template: String, playerName: String) {
-        val line = formatPresenceLine(template, playerName) ?: return
-        bridge?.sendChatMessage(line)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -282,8 +277,8 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         val bus = findDChatBus(server.servicesManager) ?: return
         try {
             dchatSubscription = bus.apply(Consumer { payload ->
-                val line = formatDiscordChatLine(payload) ?: return@Consumer
-                bridge?.sendChatMessage(line)
+                val line = payload["plainLine"] as? String ?: return@Consumer
+                bot?.send(chatMessage(line))
             })
             logger.info("Połączono z szyną wiadomości dChat.")
         } catch (e: Exception) {

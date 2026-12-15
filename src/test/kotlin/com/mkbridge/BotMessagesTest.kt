@@ -28,4 +28,10 @@ class BotMessagesTest {
             statusMessage(snapshot).toString(),
         )
     }
+
+    @Test
+    fun chatAndPlayerMessages() {
+        assertEquals("""{"type":"chat","line":"<Steve> hi"}""", chatMessage("<Steve> hi").toString())
+        assertEquals("""{"type":"join","player":"Steve"}""", playerMessage("join", "Steve").toString())
+    }
 }
