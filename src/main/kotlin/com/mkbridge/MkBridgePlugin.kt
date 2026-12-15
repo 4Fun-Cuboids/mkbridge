@@ -345,7 +345,14 @@ class MkBridgePlugin : JavaPlugin(), Listener {
     }
 
     private fun handleBotMessage(message: JsonObject) {
-        logger.warning("Nieznana wiadomość od CuboidsBot: ${message["type"]}")
+        when (message["type"]?.asString) {
+            "discord-chat" -> {
+                val author = message["author"]?.asString ?: return
+                val text = message["message"]?.asString ?: return
+                handleIncomingDiscordChat(author, text, linkedPlayer = null)
+            }
+            else -> logger.warning("Nieznana wiadomość od CuboidsBot: ${message["type"]}")
+        }
     }
 
     private fun startBridge() {
