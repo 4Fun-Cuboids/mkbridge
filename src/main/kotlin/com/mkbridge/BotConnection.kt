@@ -34,6 +34,8 @@ class BotConnection(
 
     fun start() = thread.start()
 
+    val connected: Boolean get() = channel != null
+
     // While the bot is down, messages are dropped.
     fun send(message: JsonObject) {
         val current = channel ?: return

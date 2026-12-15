@@ -32,6 +32,9 @@ class BotMessagesTest {
     @Test
     fun chatAndPlayerMessages() {
         assertEquals("""{"type":"chat","line":"<Steve> hi"}""", chatMessage("<Steve> hi").toString())
-        assertEquals("""{"type":"join","player":"Steve"}""", playerMessage("join", "Steve").toString())
+        assertEquals(
+            """{"type":"join","player":"Steve","uuid":"00000000-0000-0000-0000-000000000001"}""",
+            playerMessage("join", "Steve", UUID(0, 1)).toString(),
+        )
     }
 }

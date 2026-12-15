@@ -32,6 +32,7 @@ import java.io.File
 import java.io.IOException
 import java.lang.management.ManagementFactory
 import java.time.Instant
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.function.BiConsumer
 import java.util.function.Consumer
@@ -242,18 +243,15 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         scheduleDebouncedUpdate()
         // A null join message means another plugin hid the join (e.g. vanish), so Discord should not see it either.
         if (event.joinMessage() != null) {
-            bot?.send(playerMessage("join", event.player.name))
+            bot?.send(playerMessage("join", event.player.name, event.player.uniqueId))
         }
-        val renamed = links.updatePlayerName(event.player.uniqueId, event.player.name) ?: return
-        persistLinks()
-        bridge?.grantLinkPerks(renamed)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onPlayerQuit(event: PlayerQuitEvent) {
         scheduleDebouncedUpdate()
         if (event.quitMessage() != null) {
-            bot?.send(playerMessage("quit", event.player.name))
+            bot?.send(playerMessage("quit", event.player.name, event.player.uniqueId))
         }
     }
 
@@ -349,8 +347,10 @@ class MkBridgePlugin : JavaPlugin(), Listener {
             "discord-chat" -> {
                 val author = message["author"]?.asString ?: return
                 val text = message["message"]?.asString ?: return
-                handleIncomingDiscordChat(author, text, linkedPlayer = null)
+                val linkedPlayer = message["player"]?.takeUnless { it.isJsonNull }?.asString
+                handleIncomingDiscordChat(author, text, linkedPlayer)
             }
+            "link-event" -> handleLinkEvent(message)
             else -> logger.warning("Nieznana wiadomość od CuboidsBot: ${message["type"]}")
         }
     }
@@ -601,41 +601,53 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         )
     }
 
-    private fun handleLink(ctx: com.mojang.brigadier.context.CommandContext<io.papermc.paper.command.brigadier.CommandSourceStack>): Int {
+    // CuboidsBot keeps the links and answers with a "link-event".
+    private fun handleLink(ctx: com.mojang.brigadier.context.CommandContext<io.papermc.paper.command.brigadier.CommandSourceStack>): Int =
+        sendLinkRequest(ctx, "link")
+
+    private fun handleUnlink(ctx: com.mojang.brigadier.context.CommandContext<io.papermc.paper.command.brigadier.CommandSourceStack>): Int =
+        sendLinkRequest(ctx, "unlink")
+
+    private fun sendLinkRequest(
+        ctx: com.mojang.brigadier.context.CommandContext<io.papermc.paper.command.brigadier.CommandSourceStack>,
+        type: String,
+    ): Int {
         val player = ctx.source.sender as? Player ?: return Command.SINGLE_SUCCESS
-        if (links.findByPlayer(player.uniqueId) != null) {
-            sendMessage(player, "link-already-linked")
-            return Command.SINGLE_SUCCESS
-        }
-        if (bridge?.runtimeStatus()?.state != ConnectionState.CONNECTED) {
+        val connection = bot
+        if (connection == null || !connection.connected) {
             sendMessage(player, "link-unavailable")
             return Command.SINGLE_SUCCESS
         }
-        val code = links.issueCode(player.uniqueId, player.name)
-        val codeComponent = Component.text(code, NamedTextColor.WHITE, TextDecoration.BOLD)
-            .clickEvent(ClickEvent.copyToClipboard(code))
-        player.sendMessage(
-            renderTemplate(
-                messages.getString("link-code") ?: "<code>",
-                messages.getString("prefix") ?: "",
-                mapOf("code" to codeComponent),
-                "minutes" to LINK_CODE_TTL.toMinutes().toString(),
-            )
-        )
+        connection.send(playerMessage(type, player.name, player.uniqueId))
         return Command.SINGLE_SUCCESS
     }
 
-    private fun handleUnlink(ctx: com.mojang.brigadier.context.CommandContext<io.papermc.paper.command.brigadier.CommandSourceStack>): Int {
-        val player = ctx.source.sender as? Player ?: return Command.SINGLE_SUCCESS
-        val link = links.unlinkPlayer(player.uniqueId)
-        if (link == null) {
-            sendMessage(player, "unlink-not-linked")
-            return Command.SINGLE_SUCCESS
+    private fun handleLinkEvent(message: JsonObject) {
+        val playerId = runCatching { UUID.fromString(message["uuid"]?.asString) }.getOrNull() ?: return
+        val event = message["event"]?.asString ?: return
+        runOnMainIfEnabled {
+            val player = server.getPlayer(playerId) ?: return@runOnMainIfEnabled
+            when (event) {
+                "code" -> {
+                    val code = message["code"]?.asString ?: return@runOnMainIfEnabled
+                    val codeComponent = Component.text(code, NamedTextColor.WHITE, TextDecoration.BOLD)
+                        .clickEvent(ClickEvent.copyToClipboard(code))
+                    player.sendMessage(
+                        renderTemplate(
+                            messages.getString("link-code") ?: "<code>",
+                            messages.getString("prefix") ?: "",
+                            mapOf("code" to codeComponent),
+                            "minutes" to (message["minutes"]?.asInt ?: 5).toString(),
+                        )
+                    )
+                }
+                "already-linked" -> sendMessage(player, "link-already-linked")
+                "linked" -> sendMessage(player, "link-success")
+                "unlinked" -> sendMessage(player, "unlink-success")
+                "not-linked" -> sendMessage(player, "unlink-not-linked")
+                "removed-on-discord" -> sendMessage(player, "link-removed-on-discord")
+            }
         }
-        persistLinks()
-        bridge?.revokeLinkPerks(link)
-        sendMessage(player, "unlink-success")
-        return Command.SINGLE_SUCCESS
     }
 
     private fun handleHelp(ctx: com.mojang.brigadier.context.CommandContext<io.papermc.paper.command.brigadier.CommandSourceStack>): Int {

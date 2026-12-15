@@ -2,6 +2,7 @@ package com.mkbridge
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import java.util.UUID
 
 internal fun botMessage(type: String, fill: JsonObject.() -> Unit = {}): JsonObject =
     JsonObject().apply {
@@ -47,7 +48,8 @@ internal fun chatMessage(line: String): JsonObject = botMessage("chat") {
     addProperty("line", line)
 }
 
-// "join" or "quit"
-internal fun playerMessage(type: String, name: String): JsonObject = botMessage(type) {
+// "join", "quit", "link" or "unlink"
+internal fun playerMessage(type: String, name: String, uuid: UUID): JsonObject = botMessage(type) {
     addProperty("player", name)
+    addProperty("uuid", uuid.toString())
 }
