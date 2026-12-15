@@ -1,6 +1,7 @@
 package com.mkbridge
 
 import org.bukkit.configuration.ConfigurationSection
+import java.nio.file.Path
 
 internal const val TOKEN_PLACEHOLDER = "PUT_BOT_TOKEN_HERE"
 internal const val DEFAULT_SERVER_NAME = "Serwer Minecraft"
@@ -16,6 +17,7 @@ internal const val MAX_LISTED_PLAYERS_LIMIT = 500
 internal const val DEFAULT_ONLINE_COLOR = 0x22C55E
 internal const val DEFAULT_OFFLINE_COLOR = 0xEF4444
 internal const val DEFAULT_RESTARTING_COLOR = 0xF59E0B
+internal const val DEFAULT_BOT_SOCKET = "/run/cuboidsbot/bridge.sock"
 
 data class BridgeSettings(
     val botToken: String,
@@ -34,6 +36,7 @@ data class BridgeSettings(
     val chatGroupSeconds: Int = DEFAULT_CHAT_GROUP_SECONDS,
     val linkRoleIds: List<Long> = emptyList(),
     val syncNickname: Boolean = true,
+    val botSocket: Path = Path.of(DEFAULT_BOT_SOCKET),
 ) {
     val hasConfiguredToken: Boolean
         get() = botToken.isNotBlank() && botToken != TOKEN_PLACEHOLDER
@@ -99,6 +102,7 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
     val linkRoleIds = config.getList("link.role-ids")?.mapNotNull(::parseSnowflake)?.distinct()
         ?: listOfNotNull(parseSnowflake(config.get("link.role-id")))
     val syncNickname = config.getBoolean("link.sync-nickname", true)
+    val botSocket = Path.of(config.getString("bot.socket")?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_BOT_SOCKET)
 
     return BridgeSettings(
         botToken = botToken,
@@ -117,6 +121,7 @@ internal fun loadBridgeSettings(config: ConfigurationSection): BridgeSettings {
         chatGroupSeconds = chatGroupSeconds,
         linkRoleIds = linkRoleIds,
         syncNickname = syncNickname,
+        botSocket = botSocket,
     )
 }
 

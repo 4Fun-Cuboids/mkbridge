@@ -1,3 +1,7 @@
+# Unix socket of CuboidsBot, the Discord bot running next to the server
+bot:
+  socket: "/run/cuboidsbot/bridge.sock"
+
 # Token bota Discord (https://discord.com/developers/applications)
 discord:
   token: "PUT_BOT_TOKEN_HERE"

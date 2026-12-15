@@ -1,5 +1,6 @@
 package com.mkbridge
 
+import com.google.gson.JsonObject
 import com.mojang.brigadier.Command
 import io.papermc.paper.command.brigadier.Commands
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
@@ -200,6 +201,7 @@ class MkBridgePlugin : JavaPlugin(), Listener {
     private lateinit var dataFile: File
     private lateinit var dataConfig: YamlConfiguration
     private var bridge: DiscordBridge? = null
+    private var bot: BotConnection? = null
     private val links = AccountLinks()
 
     @Volatile
@@ -212,6 +214,7 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         loadSettings()
         loadMessages()
         loadData()
+        connectBot()
         startBridge()
         server.pluginManager.registerEvents(this, this)
         connectDChat()
@@ -224,6 +227,8 @@ class MkBridgePlugin : JavaPlugin(), Listener {
 
     override fun onDisable() {
         disconnectDChat()
+        bot?.close()
+        bot = null
         cancelTasks()
         val activeBridge = bridge
         bridge = null
@@ -338,6 +343,14 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         } catch (e: IOException) {
             logger.warning("Nie udało się zapisać data.yml: ${e.message}")
         }
+    }
+
+    private fun connectBot() {
+        bot = BotConnection(settings.botSocket, logger, ::handleBotMessage).apply { start() }
+    }
+
+    private fun handleBotMessage(message: JsonObject) {
+        logger.warning("Nieznana wiadomość od CuboidsBot: ${message["type"]}")
     }
 
     private fun startBridge() {
@@ -701,6 +714,10 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         loadData()
         connectDChat()
         schedulePeriodicRefresh()
+        if (oldSettings.botSocket != settings.botSocket) {
+            bot?.close()
+            connectBot()
+        }
 
         val activeBridge = bridge
         val needsRestart = activeBridge == null ||
