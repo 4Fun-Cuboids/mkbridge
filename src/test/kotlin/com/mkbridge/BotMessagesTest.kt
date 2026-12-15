@@ -18,9 +18,10 @@ class BotMessagesTest {
             worldTime = WorldTimeSnapshot(timeOfDay = 1000, fullTime = 25000, gameTime = 30000),
             players = listOf(PlayerInfo(UUID(0, 1), "Steve")),
             restart = RestartInfo(RestartState.SCHEDULED, Instant.parse("2026-12-15T04:00:00Z"), reason = "Update"),
+            motd = "4Fun Cuboids",
         )
         assertEquals(
-            """{"type":"status","online":true,"maxPlayers":20,"version":"Paper 26.3","uptimeSeconds":60,""" +
+            """{"type":"status","online":true,"motd":"4Fun Cuboids","maxPlayers":20,"version":"Paper 26.3","uptimeSeconds":60,""" +
                 """"players":[{"uuid":"00000000-0000-0000-0000-000000000001","name":"Steve","skin":null}],""" +
                 """"world":{"timeOfDay":1000,"fullTime":25000,"gameTime":30000,"raining":false,"thundering":false},""" +
                 """"restart":{"state":"scheduled","time":"2026-12-15T04:00:00Z","window":null,"reason":"Update"}}""",

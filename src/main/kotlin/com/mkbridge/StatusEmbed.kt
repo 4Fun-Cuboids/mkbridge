@@ -55,6 +55,7 @@ data class ServerSnapshot(
     val worldTime: WorldTimeSnapshot? = null,
     val players: List<PlayerInfo> = emptyList(),
     val restart: RestartInfo? = null,
+    val motd: String = "",
 )
 
 data class DiscordTexts(

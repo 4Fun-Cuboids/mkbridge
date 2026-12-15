@@ -11,6 +11,7 @@ import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.World
 import org.bukkit.command.CommandSender
@@ -522,6 +523,7 @@ class MkBridgePlugin : JavaPlugin(), Listener {
             worldTime = worldTime,
             players = playerInfos,
             restart = findMkMaintRestart(server.servicesManager),
+            motd = PlainTextComponentSerializer.plainText().serialize(server.motd()),
         )
     }
 

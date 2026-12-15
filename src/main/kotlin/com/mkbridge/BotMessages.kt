@@ -11,6 +11,7 @@ internal fun botMessage(type: String, fill: JsonObject.() -> Unit = {}): JsonObj
 
 internal fun statusMessage(snapshot: ServerSnapshot): JsonObject = botMessage("status") {
     addProperty("online", snapshot.online)
+    addProperty("motd", snapshot.motd)
     addProperty("maxPlayers", snapshot.maxPlayers)
     addProperty("version", snapshot.serverVersion)
     addProperty("uptimeSeconds", snapshot.uptimeSeconds)
