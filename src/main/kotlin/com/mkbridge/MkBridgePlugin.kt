@@ -33,7 +33,6 @@ import java.io.IOException
 import java.lang.management.ManagementFactory
 import java.time.Instant
 import java.util.UUID
-import java.util.concurrent.CompletableFuture
 import java.util.function.BiConsumer
 import java.util.function.Consumer
 import java.util.function.Function
@@ -199,12 +198,7 @@ class MkBridgePlugin : JavaPlugin(), Listener {
 
     private lateinit var settings: BridgeSettings
     private lateinit var messages: YamlConfiguration
-    private lateinit var discordTexts: DiscordTexts
-    private lateinit var dataFile: File
-    private lateinit var dataConfig: YamlConfiguration
-    private var bridge: DiscordBridge? = null
     private var bot: BotConnection? = null
-    private val links = AccountLinks()
 
     @Volatile
     private var dchatSubscription: AutoCloseable? = null
@@ -215,9 +209,7 @@ class MkBridgePlugin : JavaPlugin(), Listener {
     override fun onEnable() {
         loadSettings()
         loadMessages()
-        loadData()
         connectBot()
-        startBridge()
         server.pluginManager.registerEvents(this, this)
         connectDChat()
         schedulePeriodicRefresh()
@@ -233,9 +225,6 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         bot?.send(statusMessage(captureSnapshot(online = false)))
         bot?.close()
         bot = null
-        val activeBridge = bridge
-        bridge = null
-        activeBridge?.shutdown(offlineSnapshot = null)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -314,28 +303,6 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         } catch (e: IOException) {
             logger.warning("Nie udało się wczytać domyślnego messages.yml: ${e.message}")
         }
-        discordTexts = DiscordTexts.from(messages)
-    }
-
-    private fun loadData() {
-        if (!dataFolder.exists()) {
-            dataFolder.mkdirs()
-        }
-        dataFile = File(dataFolder, "data.yml")
-        dataConfig = if (dataFile.exists()) {
-            YamlConfiguration.loadConfiguration(dataFile)
-        } else {
-            YamlConfiguration()
-        }
-        links.load(dataConfig)
-    }
-
-    private fun saveData() {
-        try {
-            dataConfig.save(dataFile)
-        } catch (e: IOException) {
-            logger.warning("Nie udało się zapisać data.yml: ${e.message}")
-        }
     }
 
     private fun connectBot() {
@@ -352,49 +319,6 @@ class MkBridgePlugin : JavaPlugin(), Listener {
             }
             "link-event" -> handleLinkEvent(message)
             else -> logger.warning("Nieznana wiadomość od CuboidsBot: ${message["type"]}")
-        }
-    }
-
-    private fun startBridge() {
-        val binding = loadStatusBinding(dataConfig)
-        bridge = DiscordBridge(
-            initialSettings = settings,
-            initialTexts = discordTexts,
-            initialBinding = binding,
-            logger = logger,
-            snapshotProvider = ::requestSnapshot,
-            onBindingChanged = ::persistBindingFromSetup,
-            onMessageIdChanged = ::persistMessageBindingOnly,
-            onChatChannelChanged = ::persistChatChannelFromSetup,
-            onDiscordChatMessage = ::handleIncomingDiscordChat,
-            links = links,
-            onLinkChanged = ::handleLinkChangedOnDiscord,
-            onLinkSettingsChanged = ::persistLinkSettings,
-        ).apply { start() }
-    }
-
-    private fun handleLinkChangedOnDiscord(link: AccountLink, linked: Boolean) {
-        runOnMainIfEnabled {
-            persistLinks()
-            val player = server.getPlayer(link.playerId) ?: return@runOnMainIfEnabled
-            sendMessage(player, if (linked) "link-success" else "link-removed-on-discord")
-        }
-    }
-
-    private fun persistLinks() {
-        runOnMainIfEnabled {
-            links.save(dataConfig)
-            saveData()
-        }
-    }
-
-    private fun persistLinkSettings(roleIds: List<Long>, syncNickname: Boolean) {
-        runOnMainIfEnabled {
-            config.set("link.role-ids", roleIds.map(Long::toString))
-            config.set("link.role-id", null)
-            config.set("link.sync-nickname", syncNickname)
-            saveConfig()
-            settings = settings.copy(linkRoleIds = roleIds, syncNickname = syncNickname)
         }
     }
 
@@ -422,31 +346,6 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         }
     }
 
-    private fun persistBindingFromSetup(channelId: Long?, binding: StatusMessageBinding?) {
-        runOnMainIfEnabled {
-            config.set("status.channel-id", channelId?.toString() ?: "")
-            saveConfig()
-            settings = settings.copy(statusChannelId = channelId)
-            saveStatusBinding(dataConfig, binding)
-            saveData()
-        }
-    }
-
-    private fun persistChatChannelFromSetup(channelId: Long?) {
-        runOnMainIfEnabled {
-            config.set("chat.channel-id", channelId?.toString() ?: "")
-            saveConfig()
-            settings = settings.copy(chatChannelId = channelId)
-        }
-    }
-
-    private fun persistMessageBindingOnly(binding: StatusMessageBinding?) {
-        runOnMainIfEnabled {
-            saveStatusBinding(dataConfig, binding)
-            saveData()
-        }
-    }
-
     private fun runOnMainIfEnabled(action: () -> Unit) {
         if (Bukkit.isPrimaryThread()) {
             action()
@@ -460,25 +359,6 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         } catch (_: RuntimeException) {
             // Plugin may be disabling concurrently.
         }
-    }
-
-    private fun requestSnapshot(): CompletableFuture<ServerSnapshot> {
-        if (Bukkit.isPrimaryThread()) {
-            return CompletableFuture.completedFuture(captureSnapshot(online = true))
-        }
-        val future = CompletableFuture<ServerSnapshot>()
-        if (!isEnabled) {
-            future.completeExceptionally(IllegalStateException("Plugin MkBridge jest wyłączony"))
-            return future
-        }
-        try {
-            server.scheduler.runTask(this, Runnable {
-                future.complete(captureSnapshot(online = true))
-            })
-        } catch (e: RuntimeException) {
-            future.completeExceptionally(e)
-        }
-        return future
     }
 
     private fun resolveStatusWorld(): World? {
@@ -659,63 +539,29 @@ class MkBridgePlugin : JavaPlugin(), Listener {
 
     private fun handleStatus(ctx: com.mojang.brigadier.context.CommandContext<io.papermc.paper.command.brigadier.CommandSourceStack>): Int {
         val sender = ctx.source.sender
-        val runtime = bridge?.runtimeStatus()
         val prefix = messages.getString("prefix") ?: ""
-
-        val stateComponent = when (runtime?.state ?: ConnectionState.DISCONNECTED) {
-            ConnectionState.CONNECTED -> renderTemplate(
-                messages.getString("status-state-connected") ?: "połączono (<tag>)",
-                prefix,
-                emptyMap(),
-                "tag" to (runtime?.botTag ?: "?"),
-            )
-            ConnectionState.CONNECTING -> renderTemplate(messages.getString("status-state-connecting") ?: "łączenie...", prefix)
-            ConnectionState.UNCONFIGURED -> renderTemplate(messages.getString("status-state-unconfigured") ?: "brak tokena", prefix)
-            ConnectionState.DISCONNECTED -> renderTemplate(messages.getString("status-state-disconnected") ?: "rozłączono", prefix)
-        }
+        val stateKey = if (bot?.connected == true) "status-state-connected" else "status-state-disconnected"
         sender.sendMessage(
             renderTemplate(
                 messages.getString("status-bot") ?: "Bot Discord: <state>",
                 prefix,
-                mapOf("state" to stateComponent),
+                mapOf("state" to renderTemplate(messages.getString(stateKey) ?: stateKey, prefix)),
             )
         )
-
-        val channelId = runtime?.channelId
-        if (channelId == null) {
-            sendMessage(sender, "status-channel-unset")
-        } else {
-            val messageText = runtime.messageId?.toString()
-                ?: messages.getString("status-message-none")
-                ?: "brak"
-            sendMessage(sender, "status-channel-set", "channel" to channelId.toString(), "message" to messageText)
-        }
-
-        val chatChannelId = runtime?.chatChannelId
-        if (chatChannelId == null) {
-            sendMessage(sender, "chat-channel-unset")
-        } else {
-            sendMessage(sender, "chat-channel-set", "channel" to chatChannelId.toString())
-        }
-
         sendMessage(sender, if (dchatSubscription != null) "status-dchat-connected" else "status-dchat-missing")
         return Command.SINGLE_SUCCESS
     }
 
+    // CuboidsBot gets the current status first, so the refreshed embed shows it.
     private fun handleRefresh(ctx: com.mojang.brigadier.context.CommandContext<io.papermc.paper.command.brigadier.CommandSourceStack>): Int {
         val sender = ctx.source.sender
-        val activeBridge = bridge
-        val runtime = activeBridge?.runtimeStatus()
-        if (activeBridge == null || runtime == null || runtime.state != ConnectionState.CONNECTED) {
+        val connection = bot
+        if (connection == null || !connection.connected) {
             sendMessage(sender, "refresh-not-connected")
             return Command.SINGLE_SUCCESS
         }
-        if (runtime.channelId == null) {
-            sendMessage(sender, "refresh-no-channel")
-            return Command.SINGLE_SUCCESS
-        }
-
-        activeBridge.requestPublish(captureSnapshot(online = true))
+        connection.send(statusMessage(captureSnapshot(online = true)))
+        connection.send(botMessage("refresh"))
         sendMessage(sender, "refreshed")
         return Command.SINGLE_SUCCESS
     }
@@ -725,28 +571,13 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         reloadConfig()
         settings = loadBridgeSettings(config)
         loadMessages()
-        loadData()
         connectDChat()
         schedulePeriodicRefresh()
         if (oldSettings.botSocket != settings.botSocket) {
             bot?.close()
             connectBot()
         }
-
-        val activeBridge = bridge
-        val needsRestart = activeBridge == null ||
-            !activeBridge.receiveChatEnabled ||
-            oldSettings.botToken != settings.botToken ||
-            oldSettings.guildId != settings.guildId
-
-        if (needsRestart) {
-            activeBridge?.shutdown(offlineSnapshot = null)
-            bridge = null
-            startBridge()
-        } else {
-            activeBridge.updateConfig(settings, discordTexts, loadStatusBinding(dataConfig))
-            pushCurrentStatus()
-        }
+        pushCurrentStatus()
 
         sendMessage(ctx.source.sender, "reloaded")
         return Command.SINGLE_SUCCESS

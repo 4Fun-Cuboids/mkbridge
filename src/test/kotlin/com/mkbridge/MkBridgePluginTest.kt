@@ -630,18 +630,13 @@ class MkBridgePluginTest {
         }
 
         val prefix = yaml.getString("prefix")!!
-        val connectedTag = renderTemplate(
-            yaml.getString("status-state-connected")!!,
-            prefix,
-            emptyMap(),
-            "tag" to "<red>Bot#0001</red>",
-        )
+        val connected = renderTemplate(yaml.getString("status-state-connected")!!, prefix)
         val statusBot = renderTemplate(
             yaml.getString("status-bot")!!,
             prefix,
-            mapOf("state" to connectedTag),
+            mapOf("state" to connected),
         )
-        assertEquals("Bridge | Bot Discord: połączono (<red>Bot#0001</red>)", plain.serialize(statusBot))
+        assertEquals("Bridge | Bot Discord: połączono", plain.serialize(statusBot))
 
         val userYaml = YamlConfiguration().apply { setDefaults(yaml) }
         val fallbackLines = buildHelpLines(userYaml, "1.0.0", isAdmin = false)
