@@ -6,7 +6,6 @@ description: Most między serwerem Minecraft a Discordem (embed statusu i czat d
 softdepend: [dChat, MkMaint]
 libraries:
   - org.jetbrains.kotlin:kotlin-stdlib:${kotlinVersion}
-  - net.dv8tion:JDA:${jdaVersion}
 
 permissions:
   mkbridge.help:

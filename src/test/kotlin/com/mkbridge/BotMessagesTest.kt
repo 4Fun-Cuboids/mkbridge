@@ -10,10 +10,8 @@ class BotMessagesTest {
     fun statusMessageCarriesTheSnapshot() {
         val snapshot = ServerSnapshot(
             online = true,
-            onlineCount = 1,
             maxPlayers = 20,
             serverVersion = "Paper 26.3",
-            playerNames = listOf("Steve"),
             uptimeSeconds = 60,
             worldTime = WorldTimeSnapshot(timeOfDay = 1000, fullTime = 25000, gameTime = 30000),
             players = listOf(PlayerInfo(UUID(0, 1), "Steve")),

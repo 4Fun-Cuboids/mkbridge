@@ -5,8 +5,6 @@ plugins {
 group = "com.mkbridge"
 version = "1.1.0"
 
-val jdaVersion = "6.7.0"
-
 repositories {
     mavenCentral()
     maven("https://repo.papermc.io/repository/maven-public/") {
@@ -16,16 +14,8 @@ repositories {
 
 dependencies {
     compileOnly("io.papermc.paper:paper-api:26.3.build.+")
-    compileOnly("net.dv8tion:JDA:$jdaVersion") {
-        exclude(module = "opus-java")
-        exclude(module = "tink")
-    }
 
     testImplementation("io.papermc.paper:paper-api:26.3.build.+")
-    testImplementation("net.dv8tion:JDA:$jdaVersion") {
-        exclude(module = "opus-java")
-        exclude(module = "tink")
-    }
     testImplementation(platform("org.junit:junit-bom:5.11.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -39,7 +29,6 @@ tasks.withType<ProcessResources>().configureEach {
     val props = mapOf(
         "version" to project.version.toString(),
         "kotlinVersion" to kotlin.coreLibrariesVersion,
-        "jdaVersion" to jdaVersion,
     )
     inputs.properties(props)
     filteringCharset = "UTF-8"
@@ -50,5 +39,4 @@ tasks.withType<ProcessResources>().configureEach {
 
 tasks.test {
     useJUnitPlatform()
-    systemProperty("java.awt.headless", "true")
 }

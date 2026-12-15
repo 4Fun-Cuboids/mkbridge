@@ -31,7 +31,6 @@ import org.bukkit.scheduler.BukkitTask
 import java.io.File
 import java.io.IOException
 import java.lang.management.ManagementFactory
-import java.time.Instant
 import java.util.UUID
 import java.util.function.BiConsumer
 import java.util.function.Consumer
@@ -41,77 +40,6 @@ import java.util.function.Supplier
 private val MINI_MESSAGE: MiniMessage = MiniMessage.miniMessage()
 private const val JOIN_QUIT_DEBOUNCE_TICKS = 20L
 private const val TICKS_PER_SECOND = 20L
-private const val MAX_DISCORD_MESSAGE_LENGTH = 2000
-private const val MAX_MINECRAFT_AUTHOR_LENGTH = 32
-private const val MAX_MINECRAFT_CHAT_LENGTH = 512
-private val DISCORD_MASS_MENTION_REGEX = Regex("@(everyone|here)", RegexOption.IGNORE_CASE)
-private val DISCORD_ID_MENTION_REGEX = Regex("<@([!&]?\\d+)>")
-private val WHITESPACE_COLLAPSE_REGEX = Regex("[\\r\\n\\t]+")
-
-internal fun neutralizeDiscordMentions(text: String): String =
-    text.replace(DISCORD_ID_MENTION_REGEX, "<@\u200B$1>")
-        .replace(DISCORD_MASS_MENTION_REGEX, "@\u200B$1")
-
-internal fun formatDiscordChatLine(payload: Map<*, *>): String? {
-    val raw = payload["plainLine"] as? String ?: return null
-    val cleaned = buildString(raw.length) {
-        for (ch in raw) {
-            if (ch == '\n' || ch == '\t' || !ch.isISOControl()) {
-                append(ch)
-            }
-        }
-    }.trimEnd()
-    if (cleaned.isBlank()) return null
-    val safe = neutralizeDiscordMentions(cleaned)
-    return if (safe.length <= MAX_DISCORD_MESSAGE_LENGTH) {
-        safe
-    } else {
-        safe.take(MAX_DISCORD_MESSAGE_LENGTH - 1) + "…"
-    }
-}
-
-// A blank template turns the line off; underscores in names would otherwise turn into Discord italics.
-internal fun formatPresenceLine(template: String, playerName: String): String? =
-    if (template.isBlank()) null else formatDiscordTemplate(template, "player" to playerName.replace("_", "\\_"))
-
-internal fun sanitizeIncomingAuthor(raw: String): String {
-    val cleaned = buildString(raw.length) {
-        for (ch in raw) {
-            if (!ch.isISOControl()) append(ch)
-        }
-    }.trim()
-    if (cleaned.isEmpty()) return "Discord"
-    return if (cleaned.length <= MAX_MINECRAFT_AUTHOR_LENGTH) {
-        cleaned
-    } else {
-        cleaned.take(MAX_MINECRAFT_AUTHOR_LENGTH - 1) + "…"
-    }
-}
-
-internal fun formatIncomingDiscordMessage(
-    contentDisplay: String,
-    attachmentNames: List<String> = emptyList(),
-): String? {
-    val singleLine = buildString(contentDisplay.length) {
-        for (ch in contentDisplay.replace(WHITESPACE_COLLAPSE_REGEX, " ")) {
-            if (!ch.isISOControl()) append(ch)
-        }
-    }.trim()
-    val attachmentText = attachmentNames
-        .map { sanitizeIncomingAuthor(it) }
-        .joinToString(" ") { "[$it]" }
-    val combined = when {
-        singleLine.isNotEmpty() && attachmentText.isNotEmpty() -> "$singleLine $attachmentText"
-        singleLine.isNotEmpty() -> singleLine
-        attachmentText.isNotEmpty() -> attachmentText
-        else -> return null
-    }
-    return if (combined.length <= MAX_MINECRAFT_CHAT_LENGTH) {
-        combined
-    } else {
-        combined.take(MAX_MINECRAFT_CHAT_LENGTH - 1) + "…"
-    }
-}
 
 @Suppress("UNCHECKED_CAST")
 internal fun findDChatBus(services: ServicesManager): Function<Consumer<Map<String, Any?>>, AutoCloseable>? =
@@ -396,11 +324,8 @@ class MkBridgePlugin : JavaPlugin(), Listener {
         }
         return ServerSnapshot(
             online = online,
-            onlineCount = playerInfos.size,
             maxPlayers = server.maxPlayers,
             serverVersion = formatServerVersion(server.name, server.minecraftVersion, server.version),
-            playerNames = playerInfos.map { it.name },
-            updatedAt = Instant.now(),
             uptimeSeconds = uptimeSeconds,
             worldTime = worldTime,
             players = playerInfos,
