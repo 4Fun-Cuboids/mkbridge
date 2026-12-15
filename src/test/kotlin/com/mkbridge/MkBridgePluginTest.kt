@@ -12,96 +12,30 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.nio.file.Path
 import java.time.Instant
 
 class MkBridgePluginTest {
 
     @Test
-    fun configLoadsDefaultsValidatesSnowflakesColorsAndRanges() {
+    fun configLoadsDefaultsAndClampsRefresh() {
         val defaultStream = checkNotNull(javaClass.classLoader.getResourceAsStream("config.yml"))
         val defaultYaml = defaultStream.bufferedReader(Charsets.UTF_8).use { YamlConfiguration.loadConfiguration(it) }
         val defaults = loadBridgeSettings(defaultYaml)
-
-        assertFalse(defaults.hasConfiguredToken)
-        assertNull(defaults.guildId)
-        assertNull(defaults.statusChannelId)
-        assertNull(defaults.chatChannelId)
+        assertEquals(Path.of(DEFAULT_BOT_SOCKET), defaults.botSocket)
         assertNull(defaults.worldName)
-        assertEquals("Serwer Minecraft", defaults.serverName)
         assertEquals(7, defaults.refreshSeconds)
-        assertEquals(128, defaults.headCacheSize)
-        assertEquals(30, defaults.maxListedPlayers)
-        assertEquals(0x22C55E, defaults.onlineColor)
-        assertEquals(0xEF4444, defaults.offlineColor)
-        assertTrue(defaults.updateBotPresence)
-
-        val empty = loadBridgeSettings(YamlConfiguration())
-        assertFalse(empty.hasConfiguredToken)
-        assertNull(empty.chatChannelId)
-        assertNull(empty.worldName)
-        assertEquals(7, empty.refreshSeconds)
-        assertEquals(128, empty.headCacheSize)
-        assertEquals(30, empty.maxListedPlayers)
+        assertEquals(defaults, loadBridgeSettings(YamlConfiguration()))
 
         val customYaml = YamlConfiguration().apply {
-            set("discord.token", "  my-secret-token  ")
-            set("discord.guild-id", "123456789012345678")
-            set("status.channel-id", 987654321098765432L)
-            set("chat.channel-id", "222333444555666777")
+            set("bot.socket", "  /tmp/bot.sock  ")
             set("status.world", "  world_nether  ")
-            set("status.server-name", "  4Fun Survival  ")
             set("status.refresh-seconds", 1)
-            set("status.head-cache-size", 4)
-            set("status.max-listed-players", 999)
-            set("status.colors.online", "#10b981")
-            set("status.colors.offline", "not-a-color")
-            set("status.update-bot-presence", false)
         }
         val custom = loadBridgeSettings(customYaml)
-        assertTrue(custom.hasConfiguredToken)
-        assertEquals("my-secret-token", custom.botToken)
-        assertEquals(123456789012345678L, custom.guildId)
-        assertEquals(987654321098765432L, custom.statusChannelId)
-        assertEquals(222333444555666777L, custom.chatChannelId)
+        assertEquals(Path.of("/tmp/bot.sock"), custom.botSocket)
         assertEquals("world_nether", custom.worldName)
-        assertEquals("4Fun Survival", custom.serverName)
         assertEquals(MIN_REFRESH_SECONDS, custom.refreshSeconds)
-        assertEquals(MIN_HEAD_CACHE_SIZE, custom.headCacheSize)
-        assertEquals(MAX_LISTED_PLAYERS_LIMIT, custom.maxListedPlayers)
-        assertEquals(0x10B981, custom.onlineColor)
-        assertEquals(DEFAULT_OFFLINE_COLOR, custom.offlineColor)
-        assertFalse(custom.updateBotPresence)
-
-        val maxCacheYaml = YamlConfiguration().apply { set("status.head-cache-size", 9999) }
-        assertEquals(MAX_HEAD_CACHE_SIZE, loadBridgeSettings(maxCacheYaml).headCacheSize)
-
-        assertNull(parseSnowflake(""))
-        assertNull(parseSnowflake("abc"))
-        assertNull(parseSnowflake("-10"))
-        assertNull(parseSnowflake(0L))
-        assertNull(parseSnowflake(12.5))
-        assertEquals(12345L, parseSnowflake(" 12345 "))
-        assertEquals(12345L, parseSnowflake(12345L))
-    }
-
-    @Test
-    fun statusBindingRoundTripsAndChecksChannelMatch() {
-        val yaml = YamlConfiguration()
-        assertNull(loadStatusBinding(yaml))
-
-        val binding = StatusMessageBinding(channelId = 111222333444555666L, messageId = 777888999000111222L)
-        saveStatusBinding(yaml, binding)
-        assertEquals("111222333444555666", yaml.getString("status.channel-id"))
-        assertEquals("777888999000111222", yaml.getString("status.message-id"))
-
-        val reloaded = loadStatusBinding(yaml)
-        assertEquals(binding, reloaded)
-        assertEquals(777888999000111222L, reloaded.messageIdFor(111222333444555666L))
-        assertNull(reloaded.messageIdFor(999999999999999999L))
-
-        saveStatusBinding(yaml, null)
-        assertNull(loadStatusBinding(yaml))
-        assertNull((null as StatusMessageBinding?).messageIdFor(111222333444555666L))
     }
 
     @Test
@@ -273,20 +207,7 @@ class MkBridgePluginTest {
         } as org.bukkit.plugin.Plugin
 
     @Test
-    fun linkSettingsAndTextsLoadFromBundledResources() {
-        val configYaml = checkNotNull(javaClass.classLoader.getResourceAsStream("config.yml"))
-            .bufferedReader(Charsets.UTF_8).use { YamlConfiguration.loadConfiguration(it) }
-        val defaults = loadBridgeSettings(configYaml)
-        assertEquals(emptyList<Long>(), defaults.linkRoleIds)
-        assertTrue(defaults.syncNickname)
-        configYaml.set("link.role-ids", listOf("555666777888999000", "111222333444555666", "555666777888999000", "zla"))
-        configYaml.set("link.sync-nickname", false)
-        val custom = loadBridgeSettings(configYaml)
-        assertEquals(listOf(555666777888999000L, 111222333444555666L), custom.linkRoleIds)
-        assertFalse(custom.syncNickname)
-        val legacy = YamlConfiguration().apply { set("link.role-id", "555666777888999000") }
-        assertEquals(listOf(555666777888999000L), loadBridgeSettings(legacy).linkRoleIds, "old single role-id must still load")
-
+    fun linkTextsRender() {
         val messagesYaml = checkNotNull(javaClass.classLoader.getResourceAsStream("messages.yml"))
             .bufferedReader(Charsets.UTF_8).use { YamlConfiguration.loadConfiguration(it) }
 

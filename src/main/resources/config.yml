@@ -2,47 +2,9 @@
 bot:
   socket: "/run/cuboidsbot/bridge.sock"
 
-# Token bota Discord (https://discord.com/developers/applications)
-discord:
-  token: "PUT_BOT_TOKEN_HERE"
-  # Opcjonalne ID serwera Discord (Guild ID) dla natychmiastowej rejestracji komend slash.
-  # Pozostaw puste, aby rejestrować komendy globalnie (propagacja może potrwać kilka minut).
-  guild-id: ""
-
-# Kanał i odświeżanie embeda ze statusem serwera.
-# Kanał możesz ustawić tutaj lub na Discordzie komendą /mkbridge status setup.
+# Server status sent to CuboidsBot
 status:
-  channel-id: ""
   # Nazwa świata do odczytu czasu i wieku świata (puste = główny świat Overworld)
   world: ""
-  # Nazwa serwera wyświetlana w tytule embeda
-  server-name: "Serwer Minecraft"
   # Częstotliwość okresowego odświeżania embeda w sekundach (min. 7)
   refresh-seconds: 7
-  # Rozmiar pamięci podręcznej LRU dla głów graczy (min. 16)
-  head-cache-size: 128
-  # Maksymalna liczba graczy wymienionych w polu listy graczy (pozostali jako "+N więcej")
-  max-listed-players: 30
-  # Kolory embeda w formacie hex (#RRGGBB)
-  colors:
-    online: "#22c55e"
-    offline: "#ef4444"
-    # Restart zlecony przez plugin MkMaint
-    restarting: "#f59e0b"
-  # Czy aktualizować status (aktywność) bota liczbą graczy online
-  update-bot-presence: true
-
-# Kanał Discord do przekazywania wiadomości czatu z pluginu dChat.
-# Kanał możesz ustawić tutaj lub na Discordzie komendą /mkbridge chat setup.
-chat:
-  channel-id: ""
-  # Collect chat lines for this many seconds and send them as one message (0 = send each line right away)
-  group-seconds: 5
-
-# Łączenie kont Minecraft z Discordem (/mkbridge link w grze, /link na Discordzie).
-# Rolę i synchronizację pseudonimu możesz ustawić tutaj lub na Discordzie komendą /mkbridge link.
-link:
-  # ID ról nadawanych po połączeniu konta (pusta lista = bez ról)
-  role-ids: []
-  # Czy ustawiać pseudonim na Discordzie na nazwę gracza z Minecrafta
-  sync-nickname: true
