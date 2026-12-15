@@ -227,14 +227,13 @@ class MkBridgePlugin : JavaPlugin(), Listener {
 
     override fun onDisable() {
         disconnectDChat()
+        cancelTasks()
+        bot?.send(statusMessage(captureSnapshot(online = false)))
         bot?.close()
         bot = null
-        cancelTasks()
         val activeBridge = bridge
         bridge = null
-        if (activeBridge != null) {
-            activeBridge.shutdown(captureSnapshot(online = false))
-        }
+        activeBridge?.shutdown(offlineSnapshot = null)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -550,8 +549,7 @@ class MkBridgePlugin : JavaPlugin(), Listener {
     }
 
     private fun pushCurrentStatus() {
-        val activeBridge = bridge ?: return
-        activeBridge.requestPublish(captureSnapshot(online = true))
+        bot?.send(statusMessage(captureSnapshot(online = true)))
     }
 
     private fun registerCommands(registrar: Commands) {

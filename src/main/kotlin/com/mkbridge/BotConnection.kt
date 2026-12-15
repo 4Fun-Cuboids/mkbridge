@@ -101,9 +101,3 @@ class BotConnection(
         onMessage(message)
     }
 }
-
-internal fun botMessage(type: String, fill: JsonObject.() -> Unit = {}): JsonObject =
-    JsonObject().apply {
-        addProperty("type", type)
-        fill()
-    }

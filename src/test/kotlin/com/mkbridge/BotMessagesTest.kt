@@ -1,0 +1,30 @@
+package com.mkbridge
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import java.time.Instant
+import java.util.UUID
+
+class BotMessagesTest {
+    @Test
+    fun statusMessageCarriesTheSnapshot() {
+        val snapshot = ServerSnapshot(
+            online = true,
+            onlineCount = 1,
+            maxPlayers = 20,
+            serverVersion = "Paper 26.3",
+            playerNames = listOf("Steve"),
+            uptimeSeconds = 60,
+            worldTime = WorldTimeSnapshot(timeOfDay = 1000, fullTime = 25000, gameTime = 30000),
+            players = listOf(PlayerInfo(UUID(0, 1), "Steve")),
+            restart = RestartInfo(RestartState.SCHEDULED, Instant.parse("2026-12-15T04:00:00Z"), reason = "Update"),
+        )
+        assertEquals(
+            """{"type":"status","online":true,"maxPlayers":20,"version":"Paper 26.3","uptimeSeconds":60,""" +
+                """"players":[{"uuid":"00000000-0000-0000-0000-000000000001","name":"Steve","skin":null}],""" +
+                """"world":{"timeOfDay":1000,"fullTime":25000,"gameTime":30000,"raining":false,"thundering":false},""" +
+                """"restart":{"state":"scheduled","time":"2026-12-15T04:00:00Z","window":null,"reason":"Update"}}""",
+            statusMessage(snapshot).toString(),
+        )
+    }
+}
