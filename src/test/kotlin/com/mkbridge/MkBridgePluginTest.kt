@@ -624,7 +624,7 @@ class MkBridgePluginTest {
         }
         assertEquals(listOf("/mkbridge status", "/mkbridge refresh", "/mkbridge reload"), adminLines.subList(5, 8).map(::clickCommand))
         for (idx in 8..10) {
-            assertTrue(plain.serialize(adminLines[idx]).contains("[Discord] /mkbridge "))
+            assertTrue(plain.serialize(adminLines[idx]).contains("[Discord] /cuboidsbot "))
             assertNull(firstClickEvent(adminLines[idx]))
             assertTrue(collectHovers(adminLines[idx]).joinToString("\n").contains("Zarządzanie serwerem"))
         }
